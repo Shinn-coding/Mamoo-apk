@@ -7,6 +7,7 @@ import { AmountInput } from '@/components/ui/amount-input';
 import { CategoryGrid } from '@/components/transaction/category-grid';
 import { DateField } from '@/components/transaction/date-field';
 import { WalletChips } from '@/components/transaction/wallet-chips';
+import { listCategories } from '@/db/repositories/categories.repository';
 import { getDefaultWallet } from '@/db/repositories/wallets.repository';
 import {
   createTransaction,
@@ -18,7 +19,8 @@ import {
 import { getDb } from '@/db/db';
 import { useDataStore } from '@/store/use-data-store';
 import { todayLocal, type LocalDate } from '@/utils/date';
-import { parseAmountInput } from '@/utils/format';
+import { resolveCategoryId } from '@/utils/category-rules';
+import { formatAmountInput, parseAmountInput } from '@/utils/format';
 import { useTheme, useThemedStyles } from '@/theme/theme-provider';
 import { radius, spacing, type ThemeColors } from '@/theme/theme';
 
@@ -27,18 +29,31 @@ type FormType = 'expense' | 'income';
 export default function NewTransactionScreen() {
   const styles = useThemedStyles(createStyles);
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{
+    id?: string;
+    amount?: string;
+    date?: string;
+    note?: string;
+    type?: string;
+    receipt?: string;
+  }>();
   const editId = params.id ? Number(params.id) : null;
+  const fromReceipt = editId === null && params.receipt === '1';
+  const initialType: FormType = params.type === 'income' ? 'income' : 'expense';
 
   const bump = useDataStore((state) => state.bump);
 
   const [loaded, setLoaded] = useState(editId === null);
-  const [type, setType] = useState<FormType>('expense');
-  const [amountText, setAmountText] = useState('');
+  const [type, setType] = useState<FormType>(initialType);
+  const [amountText, setAmountText] = useState(
+    fromReceipt && params.amount ? formatAmountInput(params.amount) : '',
+  );
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [walletId, setWalletId] = useState<number | null>(null);
-  const [date, setDate] = useState<LocalDate>(todayLocal());
-  const [note, setNote] = useState('');
+  const [date, setDate] = useState<LocalDate>(
+    fromReceipt && params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayLocal(),
+  );
+  const [note, setNote] = useState(fromReceipt ? (params.note ?? '') : '');
   const [amountInvalid, setAmountInvalid] = useState(false);
 
   // mode edit: muat transaksi; mode tambah: pakai dompet default
@@ -63,6 +78,17 @@ export default function NewTransactionScreen() {
       } else {
         const wallet = await getDefaultWallet();
         if (!cancelled && wallet) setWalletId(wallet.id);
+        // Hasil OCR resi: tebak kategori dari keterangan (pengguna tetap bisa ubah).
+        if (fromReceipt && params.note?.trim()) {
+          try {
+            const categories = await listCategories();
+            if (!cancelled) {
+              setCategoryId(resolveCategoryId(categories, params.note, initialType));
+            }
+          } catch {
+            // biarkan pengguna memilih kategori manual
+          }
+        }
       }
     })();
     return () => {
@@ -149,6 +175,15 @@ export default function NewTransactionScreen() {
 
       {loaded ? (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {fromReceipt ? (
+            <View style={styles.receiptBanner}>
+              <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+              <Text style={styles.receiptText}>
+                Dibaca dari resi. Periksa nominal, tanggal, dan kategori sebelum menyimpan.
+              </Text>
+            </View>
+          ) : null}
+
           <View style={styles.typeSwitch}>
             <Pressable
               style={[styles.typeButton, type === 'expense' && styles.typeActiveExpense]}
@@ -231,6 +266,15 @@ export default function NewTransactionScreen() {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xl * 2 },
+  receiptBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.card,
+    backgroundColor: colors.primaryLight,
+  },
+  receiptText: { flex: 1, fontSize: 12, lineHeight: 18, color: colors.primaryDark },
   typeSwitch: {
     flexDirection: 'row',
     backgroundColor: colors.surface,

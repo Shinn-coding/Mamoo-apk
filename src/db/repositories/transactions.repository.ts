@@ -48,6 +48,59 @@ export async function createTransaction(db: SQLiteDatabase, input: TransactionIn
   return result.lastInsertRowId;
 }
 
+export type ImportedTransaction = {
+  type: 'expense' | 'income';
+  amount: number;
+  category_id: number;
+  wallet_id: number;
+  date: string;
+  note: string;
+  /** kunci stabil untuk mencegah impor ganda */
+  source_ref: string;
+};
+
+export type ImportResult = { inserted: number; skipped: number };
+
+/**
+ * Impor massal dengan INSERT OR IGNORE + unique index source_ref.
+ * Baris yang sudah pernah diimpor (source_ref sama) otomatis dilewati.
+ */
+export async function insertImportedTransactions(rows: ImportedTransaction[]): Promise<ImportResult> {
+  const db = getDb();
+  const createdAt = new Date().toISOString();
+  let inserted = 0;
+  let skipped = 0;
+
+  await db.withTransactionAsync(async () => {
+    for (const row of rows) {
+      const amount = Math.round(row.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) {
+        skipped += 1;
+        continue;
+      }
+      const result = await db.runAsync(
+        `INSERT OR IGNORE INTO transactions
+           (type, amount, category_id, wallet_id, date, note, created_at, source_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.type,
+          amount,
+          row.category_id,
+          row.wallet_id,
+          row.date,
+          row.note.trim() || null,
+          createdAt,
+          row.source_ref,
+        ],
+      );
+      if (result.changes > 0) inserted += 1;
+      else skipped += 1;
+    }
+  });
+
+  return { inserted, skipped };
+}
+
 export async function updateTransaction(db: SQLiteDatabase, input: TransactionInput): Promise<void> {
   if (!input.id) throw new Error('ID transaksi tidak ada.');
   const data = normalize(input);

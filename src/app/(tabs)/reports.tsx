@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -9,6 +9,7 @@ import { DonutChart } from '@/components/report/donut-chart';
 import { GlassSceneTarget } from '@/components/ui/glass-scene';
 import { PageHeader } from '@/components/ui/page-header';
 import { useTabBarClearance } from '@/components/ui/glass-tab-bar';
+import { initDatabase } from '@/db/db';
 import {
   categoryTotals,
   dailyTotals,
@@ -20,9 +21,11 @@ import { useAppStore } from '@/store/use-app-store';
 import { useDataVersion } from '@/store/use-data-store';
 import {
   addDays,
+  cycleKey,
   formatDateRange,
   formatMonthLabel,
   getCycleRange,
+  shiftCycle,
   todayLocal,
   type CycleRange,
 } from '@/utils/date';
@@ -39,26 +42,63 @@ export default function ReportsScreen() {
   const cycleStartDay = useAppStore((state) => state.settings.budgetCycleStartDay);
   const clearance = useTabBarClearance();
 
-  const [cycleStart, setCycleStart] = useState(() => getCycleRange(todayLocal(), cycleStartDay).start);
+  // Siklus dihitung ulang tiap kali tanggal berganti (fokus / app aktif),
+  // bukan disimpan sekali saat mount — akar bug "Laporan nyangkut di bulan lama".
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [dateTick, setDateTick] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [summary, setSummary] = useState({ income: 0, expense: 0 });
   const [byCategory, setByCategory] = useState<CategoryTotal[]>([]);
   const [byDay, setByDay] = useState<DailyTotal[]>([]);
+  const requestId = useRef(0);
+  const lastCycleKey = useRef<string | null>(null);
+
+  const currentCycle: CycleRange = useMemo(
+    () => getCycleRange(todayLocal(), cycleStartDay),
+    // dateTick memaksa hitung ulang saat hari berganti.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cycleStartDay, dateTick],
+  );
 
   const cycle: CycleRange = useMemo(
-    () => getCycleRange(cycleStart, cycleStartDay),
-    [cycleStart, cycleStartDay],
+    () =>
+      monthOffset === 0
+        ? currentCycle
+        : getCycleRange(shiftCycle(currentCycle.start, monthOffset, cycleStartDay), cycleStartDay),
+    [currentCycle, monthOffset, cycleStartDay],
   );
 
   const reload = useCallback(async () => {
-    const [summaryValue, categoryList, dayList] = await Promise.all([
-      summarizeRange(cycle.start, cycle.end),
-      categoryTotals(cycle.start, cycle.end),
-      dailyTotals(cycle.start, cycle.end),
-    ]);
-    setSummary(summaryValue);
-    setByCategory(categoryList);
-    setByDay(dayList);
+    const id = requestId.current + 1;
+    requestId.current = id;
+    try {
+      // Jangan query sebelum DB siap — initDatabase() idempotent.
+      await initDatabase();
+      const [summaryValue, categoryList, dayList] = await Promise.all([
+        summarizeRange(cycle.start, cycle.end),
+        categoryTotals(cycle.start, cycle.end),
+        dailyTotals(cycle.start, cycle.end),
+      ]);
+      if (id !== requestId.current) return;
+      setSummary(summaryValue);
+      setByCategory(categoryList);
+      setByDay(dayList);
+      setLoaded(true);
+    } catch (error) {
+      if (id !== requestId.current) return;
+      console.warn('[mamoo] gagal memuat laporan:', error);
+      setLoaded(true);
+    }
   }, [cycle.start, cycle.end]);
+
+  /** Kalau hari sudah masuk siklus baru, kembalikan tampilan ke siklus berjalan. */
+  const syncToday = useCallback(() => {
+    const key = cycleKey(todayLocal(), cycleStartDay);
+    if (lastCycleKey.current === key) return;
+    lastCycleKey.current = key;
+    setMonthOffset(0);
+    setDateTick((tick) => tick + 1);
+  }, [cycleStartDay]);
 
   useEffect(() => {
     void reload();
@@ -66,9 +106,19 @@ export default function ReportsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      syncToday();
       void reload();
-    }, [reload]),
+    }, [reload, syncToday]),
   );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      syncToday();
+      void reload();
+    });
+    return () => subscription.remove();
+  }, [reload, syncToday]);
 
   const days = useMemo(() => {
     const list: Array<{ date: string; label: string; income: number; expense: number }> = [];
@@ -93,16 +143,26 @@ export default function ReportsScreen() {
   );
   const net = summary.income - summary.expense;
 
-  if (summary.income === 0 && summary.expense === 0) {
+  if (!loaded || (summary.income === 0 && summary.expense === 0)) {
     return (
       <GlassSceneTarget name="reports" style={styles.container}>
-        <PageHeader title="Laporan" />
-        <CycleNav cycle={cycle} onPrev={() => setCycleStart((current) => addDays(current, -cycle.daysTotal))} onNext={() => setCycleStart((current) => addDays(current, cycle.daysTotal))} />
-        <EmptyState
-          icon="stats-chart-outline"
-          title="Belum ada data"
-          message="Catat transaksi dulu, laporan muncul otomatis di sini."
+        <PageHeader title="Laporan" subtitle={formatDateRange(cycle.start, cycle.end)} />
+        <CycleNav
+          cycle={cycle}
+          onPrev={() => setMonthOffset((offset) => offset - 1)}
+          onNext={() => setMonthOffset((offset) => offset + 1)}
         />
+        {loaded ? (
+          <EmptyState
+            icon="stats-chart-outline"
+            title="Belum ada data"
+            message="Catat transaksi dulu, laporan muncul otomatis di sini."
+          />
+        ) : (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        )}
       </GlassSceneTarget>
     );
   }
@@ -110,7 +170,11 @@ export default function ReportsScreen() {
   return (
     <GlassSceneTarget name="reports" style={styles.container}>
       <PageHeader title="Laporan" subtitle={formatDateRange(cycle.start, cycle.end)} />
-      <CycleNav cycle={cycle} onPrev={() => setCycleStart((current) => addDays(current, -cycle.daysTotal))} onNext={() => setCycleStart((current) => addDays(current, cycle.daysTotal))} />
+      <CycleNav
+        cycle={cycle}
+        onPrev={() => setMonthOffset((offset) => offset - 1)}
+        onNext={() => setMonthOffset((offset) => offset + 1)}
+      />
 
       <ScrollView contentContainerStyle={[styles.list, { paddingBottom: clearance }]}>
         <View style={styles.summaryCard}>
@@ -266,6 +330,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   monthLabel: { alignItems: 'center', minWidth: 160 },
   monthText: { fontSize: 16, fontWeight: '800', color: colors.text },
   monthSub: { fontSize: 11, color: colors.textMuted },
+  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   list: { padding: spacing.lg, gap: spacing.sm, paddingTop: spacing.xs },
   summaryCard: {
     flexDirection: 'row',

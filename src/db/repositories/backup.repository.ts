@@ -107,8 +107,8 @@ export async function restoreBackup(payload: BackupPayload): Promise<void> {
     }
     for (const row of payload.transactions) {
       await db.runAsync(
-        'INSERT INTO transactions (id, type, amount, category_id, wallet_id, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?);',
-        [row.id, row.type, row.amount, row.category_id, row.wallet_id, row.date, row.note, row.created_at],
+        'INSERT INTO transactions (id, type, amount, category_id, wallet_id, date, note, created_at, source_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);',
+        [row.id, row.type, row.amount, row.category_id, row.wallet_id, row.date, row.note, row.created_at, row.source_ref ?? null],
       );
     }
     for (const row of payload.budgets) {

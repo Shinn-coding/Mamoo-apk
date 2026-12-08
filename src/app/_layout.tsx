@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppLock } from '@/components/ui/app-lock';
 import { BubbleSplash } from '@/components/ui/bubble-splash';
+import { ShareIntentLayer } from '@/features/receipt/share-intent-layer';
 import { useAppStore } from '@/store/use-app-store';
 import { ThemeProvider, useTheme, useThemedStyles } from '@/theme/theme-provider';
 import { spacing, type ThemeColors } from '@/theme/theme';
@@ -100,22 +101,24 @@ function RootContent() {
           <AppLock active={splashDone} onUnlock={() => setUnlocked(true)} />
         ) : (
           <NavThemeProvider value={navTheme}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.background },
-              }}
-            >
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen
-                name="transaction/new"
-                options={{ presentation: 'modal', title: 'Tambah Transaksi' }}
-              />
-              <Stack.Screen
-                name="pin-setup"
-                options={{ presentation: 'modal', title: 'Kunci Aplikasi' }}
-              />
-            </Stack>
+            <ShareIntentLayer>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.background },
+                }}
+              >
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen
+                  name="transaction/new"
+                  options={{ presentation: 'modal', title: 'Tambah Transaksi' }}
+                />
+                <Stack.Screen
+                  name="pin-setup"
+                  options={{ presentation: 'modal', title: 'Kunci Aplikasi' }}
+                />
+              </Stack>
+            </ShareIntentLayer>
           </NavThemeProvider>
         )
       ) : null}

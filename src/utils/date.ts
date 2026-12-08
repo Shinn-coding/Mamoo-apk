@@ -116,6 +116,14 @@ export type CycleRange = {
   daysLeft: number;
 };
 
+/**
+ * Geser siklus sejumlah bulan dari sebuah tanggal mulai siklus.
+ * Berbasis bulan (bukan `±daysTotal`) supaya Februari 28 hari tidak melenceng.
+ */
+export function shiftCycle(cycleStart: LocalDate, months: number, startDay: number): LocalDate {
+  return getCycleRange(addMonths(cycleStart, months), startDay).start;
+}
+
 /** Rentang siklus yang memuat `date`, untuk Beranda/Anggaran/Laporan. */
 export function getCycleRange(date: LocalDate, startDay: number): CycleRange {
   const start = clampCycleStartDay(startDay);

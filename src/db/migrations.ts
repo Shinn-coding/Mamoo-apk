@@ -73,4 +73,9 @@ export const MIGRATIONS: readonly string[] = [
 
   INSERT OR IGNORE INTO settings (key, value) VALUES ('budget_cycle_start_day', '1');
   INSERT OR IGNORE INTO settings (key, value) VALUES ('app_lock_enabled', '0');`,
+  `ALTER TABLE transactions ADD COLUMN source_ref TEXT;
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_source_ref
+    ON transactions(source_ref)
+    WHERE source_ref IS NOT NULL;`,
 ];

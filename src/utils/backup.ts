@@ -160,6 +160,7 @@ function asTransaction(row: unknown): Transaction {
     date: asLocalDate(r.date, 'transaksi'),
     note: asOptionalText(r.note),
     created_at: typeof r.created_at === 'string' ? r.created_at : '',
+    source_ref: asOptionalText(r.source_ref),
   };
 }
 

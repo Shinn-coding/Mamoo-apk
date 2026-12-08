@@ -1,10 +1,11 @@
 {
   "name": "mamoo",
-  "version": "1.2.2",
+  "version": "1.2.5",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@react-native-community/datetimepicker": "9.2.1",
+    "@react-native-ml-kit/text-recognition": "^2.0.0",
     "expo": "~58.0.26",
     "expo-asset": "~58.0.21",
     "expo-constants": "~58.0.16",
@@ -20,11 +21,13 @@
     "expo-local-authentication": "~58.0.3",
     "expo-router": "~58.0.32",
     "expo-secure-store": "~58.0.3",
+    "expo-share-intent": "^9.0.0",
     "expo-sharing": "~58.0.23",
     "expo-splash-screen": "~58.0.14",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "pako": "^3.0.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -41,6 +44,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/pako": "^2.0.4",
     "@types/react": "~19.3.0",
     "sharp": "^0.35.5",
     "typescript": "~6.0.3"

@@ -33,6 +33,8 @@ export type Transaction = {
   date: string;
   note: string | null;
   created_at: string;
+  /** kunci anti-duplikat hasil impor PDF; null untuk transaksi manual */
+  source_ref?: string | null;
 };
 
 export type Budget = {

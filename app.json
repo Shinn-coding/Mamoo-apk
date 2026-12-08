@@ -2,11 +2,14 @@
   "expo": {
     "name": "Mamoo",
     "slug": "mamoo",
-    "version": "1.2.2",
+    "version": "1.2.5",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mamoo",
     "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.mamoo.app"
+    },
     "android": {
       "package": "com.mamoo.app",
       "allowBackup": false,
@@ -43,6 +46,19 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-asset",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": [
+            "text/*",
+            "image/*"
+          ],
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsText": true,
+            "NSExtensionActivationSupportsImageWithMaxCount": 1
+          }
+        }
+      ],
       "react-native-quick-crypto",
       "./plugins/with-sqlcipher"
     ],

@@ -209,11 +209,14 @@ async function runMigrations(conn: SQLiteDatabase): Promise<void> {
 
   while (version < MIGRATIONS.length) {
     const script = MIGRATIONS[version];
+    const nextVersion = version + 1;
+    // Versi ikut di dalam transaksi: kalau app mati di tengah migrasi,
+    // perubahan di-rollback dan migrasi dijalankan ulang dengan aman.
     await conn.withTransactionAsync(async () => {
       await conn.execAsync(script);
+      await conn.execAsync(`PRAGMA user_version = ${nextVersion};`);
     });
-    version += 1;
-    await conn.execAsync(`PRAGMA user_version = ${version};`);
+    version = nextVersion;
   }
 }
 
