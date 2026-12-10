@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { Stack, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -91,7 +92,7 @@ export default function BudgetsScreen() {
         await setBudget(editor.budget.category_id, key, amount);
       } else {
         if (!newCategoryId) {
-          Alert.alert('Kategori belum dipilih', 'Pilih kategori dulu ya.');
+          showAlert('Kategori belum dipilih', 'Pilih kategori dulu ya.');
           return;
         }
         await setBudget(newCategoryId, key, amount);
@@ -100,14 +101,14 @@ export default function BudgetsScreen() {
       setEditor(null);
       await reload();
     } catch (error) {
-      Alert.alert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
+      showAlert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
     }
   };
 
   const remove = () => {
     if (editor?.kind !== 'edit') return;
     const budget = editor.budget;
-    Alert.alert('Hapus anggaran?', `Batas anggaran "${budget.category_name}" dihapus untuk siklus ini.`, [
+    showAlert('Hapus anggaran?', `Batas anggaran "${budget.category_name}" dihapus untuk siklus ini.`, [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Hapus',

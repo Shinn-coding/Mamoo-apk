@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
@@ -84,7 +85,7 @@ export default function SettingsScreen() {
       try {
         const availability = await getBiometricAvailability();
         if (!availability.available) {
-          Alert.alert(
+          showAlert(
             'Biometrik belum tersedia',
             availability.hasHardware
               ? 'Daftarkan sidik jari atau wajah di pengaturan HP terlebih dahulu.'
@@ -98,10 +99,10 @@ export default function SettingsScreen() {
           return;
         }
         if (!result.cancelled) {
-          Alert.alert('Biometrik gagal', 'Coba lagi dari pengaturan keamanan HP.');
+          showAlert('Biometrik gagal', 'Coba lagi dari pengaturan keamanan HP.');
         }
       } catch (err) {
-        Alert.alert('Gagal', err instanceof Error ? err.message : 'Biometrik tidak bisa diaktifkan.');
+        showAlert('Gagal', err instanceof Error ? err.message : 'Biometrik tidak bisa diaktifkan.');
       } finally {
         setBusy(null);
       }
@@ -115,7 +116,7 @@ export default function SettingsScreen() {
       try {
         await task();
       } catch (err) {
-        Alert.alert('Gagal', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+        showAlert('Gagal', err instanceof Error ? err.message : 'Terjadi kesalahan.');
       } finally {
         setBusy(null);
       }
@@ -135,7 +136,7 @@ export default function SettingsScreen() {
       if (raw === null) return; // pengguna batal pilih file
       const payload: BackupPayload = validateBackupPayload(raw);
       return new Promise<void>((resolve, reject) => {
-        Alert.alert(
+        showAlert(
           'Pulihkan backup?',
           `Semua data saat ini akan DIGANTI dengan isi backup (${payload.transactions.length} transaksi, ${payload.wallets.length} dompet). Kunci aplikasi dan profil di HP ini tidak berubah.`,
           [
@@ -153,7 +154,7 @@ export default function SettingsScreen() {
                     await restoreBackup(payload);
                     await refreshSettings();
                     bumpData();
-                    Alert.alert('Berhasil', 'Data berhasil dipulihkan dari backup.');
+                    showAlert('Berhasil', 'Data berhasil dipulihkan dari backup.');
                   } catch (err) {
                     reject(err instanceof Error ? err : new Error('Restore gagal.'));
                     return;
@@ -190,7 +191,7 @@ export default function SettingsScreen() {
     });
 
   const disableLock = () => {
-    Alert.alert('Matikan kunci aplikasi?', 'PIN yang tersimpan juga dihapus.', [
+    showAlert('Matikan kunci aplikasi?', 'PIN yang tersimpan juga dihapus.', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Matikan',
@@ -207,7 +208,7 @@ export default function SettingsScreen() {
   };
 
   const resetAll = () => {
-    Alert.alert(
+    showAlert(
       'Reset semua data?',
       'Semua transaksi, dompet, kategori, anggaran, tabungan, dan profil (nama & foto) akan DIHAPUS. Sebaiknya backup dulu di menu "Backup Data (JSON)".',
       [
@@ -216,7 +217,7 @@ export default function SettingsScreen() {
           text: 'Lanjut',
           style: 'destructive',
           onPress: () => {
-            Alert.alert('Yakin hapus semua data?', 'Tindakan ini tidak bisa dibatalkan.', [
+            showAlert('Yakin hapus semua data?', 'Tindakan ini tidak bisa dibatalkan.', [
               { text: 'Batal', style: 'cancel' },
               {
                 text: 'Hapus semua',
@@ -226,7 +227,7 @@ export default function SettingsScreen() {
                     await resetAllData();
                     await refreshSettings();
                     bumpData();
-                    Alert.alert('Berhasil', 'Semua data telah direset ke awal.');
+                    showAlert('Berhasil', 'Semua data telah direset ke awal.');
                   })();
                 },
               },
@@ -347,7 +348,7 @@ export default function SettingsScreen() {
           <Pressable
             style={styles.navRow}
             onPress={() =>
-              Alert.alert(
+              showAlert(
                 'Bagikan resi atau mutasi ke Mamoo',
                 'Buka aplikasi bank atau e-wallet, pilih resi/gambar atau file mutasi, ketuk Bagikan, lalu pilih Mamoo. File dibaca offline di HP dan kamu tetap bisa memeriksa sebelum menyimpan.',
               )

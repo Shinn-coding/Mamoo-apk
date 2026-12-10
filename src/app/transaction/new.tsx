@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -63,7 +64,7 @@ export default function NewTransactionScreen() {
       if (editId !== null) {
         const transaction = await getTransaction(editId);
         if (!transaction) {
-          Alert.alert('Tidak ditemukan', 'Transaksi ini sudah tidak ada.');
+          showAlert('Tidak ditemukan', 'Transaksi ini sudah tidak ada.');
           router.back();
           return;
         }
@@ -103,7 +104,7 @@ export default function NewTransactionScreen() {
       return;
     }
     if (!categoryId) {
-      Alert.alert('Kategori belum dipilih', 'Pilih kategori dulu ya.');
+      showAlert('Kategori belum dipilih', 'Pilih kategori dulu ya.');
       return;
     }
     const input: TransactionInput = {
@@ -124,7 +125,7 @@ export default function NewTransactionScreen() {
       bump();
       router.back();
     } catch (error) {
-      Alert.alert(
+      showAlert(
         'Gagal menyimpan',
         error instanceof Error ? error.message : 'Coba lagi ya.',
       );
@@ -133,7 +134,7 @@ export default function NewTransactionScreen() {
 
   const confirmDelete = () => {
     if (editId === null) return;
-    Alert.alert('Hapus transaksi?', 'Data yang sudah dihapus tidak bisa dikembalikan.', [
+    showAlert('Hapus transaksi?', 'Data yang sudah dihapus tidak bisa dikembalikan.', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Hapus',
@@ -145,7 +146,7 @@ export default function NewTransactionScreen() {
               bump();
               router.back();
             } catch (error) {
-              Alert.alert(
+              showAlert(
                 'Gagal menghapus',
                 error instanceof Error ? error.message : 'Coba lagi ya.',
               );

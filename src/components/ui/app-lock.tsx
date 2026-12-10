@@ -7,7 +7,8 @@
  * - Maks. 5 PIN salah, lalu cooldown 30 detik (bukan hapus data).
  */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { resetAllData } from '@/db/repositories/backup.repository';
@@ -186,7 +187,7 @@ export function AppLock({
   };
 
   const forgotPin = () => {
-    Alert.alert(
+    showAlert(
       'Lupa PIN?',
       'Karena Mamoo tidak punya server, satu-satunya jalan adalah reset aplikasi: SEMUA data akan dihapus, termasuk PIN dan profil (nama & foto). Kalau masih ada backup, data bisa dipulihkan setelah masuk aplikasi.',
       [
@@ -195,7 +196,7 @@ export function AppLock({
           text: 'Lanjut reset',
           style: 'destructive',
           onPress: () => {
-            Alert.alert('Yakin hapus semua data?', 'Tindakan ini tidak bisa dibatalkan.', [
+            showAlert('Yakin hapus semua data?', 'Tindakan ini tidak bisa dibatalkan.', [
               { text: 'Batal', style: 'cancel' },
               {
                 text: 'Hapus semua',
@@ -210,7 +211,7 @@ export function AppLock({
                       useDataStore.getState().bump();
                       onUnlock();
                     } catch (err) {
-                      Alert.alert('Gagal reset', err instanceof Error ? err.message : 'Coba lagi.');
+                      showAlert('Gagal reset', err instanceof Error ? err.message : 'Coba lagi.');
                     }
                   })();
                 },

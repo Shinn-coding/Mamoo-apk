@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppLock } from '@/components/ui/app-lock';
 import { BubbleSplash } from '@/components/ui/bubble-splash';
+import { DialogHost } from '@/components/ui/dialog';
 import { ShareIntentLayer } from '@/features/receipt/share-intent-layer';
 import { useAppStore } from '@/store/use-app-store';
 import { ThemeProvider, useTheme, useThemedStyles } from '@/theme/theme-provider';
@@ -137,6 +138,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={baseStyles.flex}>
       <ThemeProvider mode={themeMode}>
         <RootContent />
+        <DialogHost />
       </ThemeProvider>
     </GestureHandlerRootView>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { Stack, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -62,7 +63,7 @@ export default function CategoriesScreen() {
   const save = async () => {
     const trimmed = name.trim();
     if (!trimmed) {
-      Alert.alert('Nama kosong', 'Isi nama kategori dulu ya.');
+      showAlert('Nama kosong', 'Isi nama kategori dulu ya.');
       return;
     }
     try {
@@ -75,12 +76,12 @@ export default function CategoriesScreen() {
       setEditorOpen(false);
       await reload();
     } catch (error) {
-      Alert.alert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
+      showAlert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
     }
   };
 
   const archive = (category: Category) => {
-    Alert.alert(
+    showAlert(
       `Arsipkan "${category.name}"?`,
       'Kategori hilang dari daftar pilihan, tapi transaksi lamanya tetap aman.',
       [
@@ -110,7 +111,7 @@ export default function CategoriesScreen() {
   };
 
   const remove = (category: Category) => {
-    Alert.alert(`Hapus "${category.name}"?`, 'Kategori belum dipakai transaksi mana pun.', [
+    showAlert(`Hapus "${category.name}"?`, 'Kategori belum dipakai transaksi mana pun.', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Hapus',
@@ -120,7 +121,7 @@ export default function CategoriesScreen() {
             try {
               await deleteCategory(category.id);
             } catch (error) {
-              Alert.alert(
+              showAlert(
                 'Tidak bisa dihapus',
                 error instanceof Error ? error.message : 'Coba lagi ya.',
               );

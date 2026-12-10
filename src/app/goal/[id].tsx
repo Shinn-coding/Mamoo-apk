@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -95,11 +96,11 @@ export default function GoalDetailScreen() {
   const submitAction = async () => {
     if (!action || !goal) return;
     if (!walletId) {
-      Alert.alert('Dompet belum dipilih', 'Pilih dompet dulu ya.');
+      showAlert('Dompet belum dipilih', 'Pilih dompet dulu ya.');
       return;
     }
     if (action === 'deposit' && amount > freeSelected) {
-      Alert.alert(
+      showAlert(
         'Saldo tidak cukup',
         `Saldo tersedia di dompet ini ${formatRupiah(Math.max(0, freeSelected))}. Kurangi nominal atau pilih dompet lain.`,
       );
@@ -117,13 +118,13 @@ export default function GoalDetailScreen() {
       setAction(null);
       await reload();
     } catch (error) {
-      Alert.alert('Gagal', error instanceof Error ? error.message : 'Coba lagi ya.');
+      showAlert('Gagal', error instanceof Error ? error.message : 'Coba lagi ya.');
     }
   };
 
   const complete = () => {
     if (!goal) return;
-    Alert.alert(
+    showAlert(
       'Tandai tercapai?',
       'Target ditandai selesai dan dananya dilepas kembali ke Saldo Bebas.',
       [
@@ -144,7 +145,7 @@ export default function GoalDetailScreen() {
 
   const cancel = () => {
     if (!goal) return;
-    Alert.alert(
+    showAlert(
       'Batalkan target?',
       'Target dibatalkan dan dananya dilepas kembali ke Saldo Bebas. Riwayatnya tetap tersimpan.',
       [

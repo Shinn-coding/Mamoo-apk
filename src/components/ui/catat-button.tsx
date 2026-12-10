@@ -9,10 +9,9 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -55,21 +54,23 @@ export function CatatButton() {
   const clearance = useTabBarClearance();
   const [open, setOpen] = useState(false);
 
-  const expenseProgress = useSharedValue(0);
-  const incomeProgress = useSharedValue(0);
+  // Satu progress untuk seluruh menu supaya kedua item selalu bergerak
+  // bersama dan tidak saling menimpa saat animasi masuk.
+  const menuProgress = useSharedValue(0);
   const scrimProgress = useSharedValue(0);
 
   useEffect(() => {
     if (open) {
       scrimProgress.value = withTiming(1, { duration: 160 });
-      expenseProgress.value = withDelay(40, withSpring(1, { damping: 16, stiffness: 220 }));
-      incomeProgress.value = withSpring(1, { damping: 16, stiffness: 220 });
+      menuProgress.value = withTiming(1, {
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+      });
     } else {
       scrimProgress.value = withTiming(0, { duration: 120 });
-      expenseProgress.value = withTiming(0, { duration: 110 });
-      incomeProgress.value = withTiming(0, { duration: 110 });
+      menuProgress.value = withTiming(0, { duration: 120 });
     }
-  }, [open, expenseProgress, incomeProgress, scrimProgress]);
+  }, [open, menuProgress, scrimProgress]);
 
   useEffect(() => {
     if (!open) return;
@@ -87,13 +88,9 @@ export function CatatButton() {
   );
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrimProgress.value }));
-  const expenseStyle = useAnimatedStyle(() => ({
-    opacity: expenseProgress.value,
-    transform: [{ translateY: (1 - expenseProgress.value) * 14 }],
-  }));
-  const incomeStyle = useAnimatedStyle(() => ({
-    opacity: incomeProgress.value,
-    transform: [{ translateY: (1 - incomeProgress.value) * 14 }],
+  const menuStyle = useAnimatedStyle(() => ({
+    opacity: menuProgress.value,
+    transform: [{ translateY: (1 - menuProgress.value) * 14 }],
   }));
 
   const openForm = (type: 'expense' | 'income') => {
@@ -123,41 +120,29 @@ export function CatatButton() {
           { bottom: clearance - spacing.md + spacing.lg },
         ]}
       >
-        <View style={styles.menu}>
-          <Animated.View
-            pointerEvents={open ? 'auto' : 'none'}
-            style={[styles.optionWrap, expenseStyle]}
-          >
+        <Animated.View
+          pointerEvents={open ? 'auto' : 'none'}
+          style={[styles.menu, menuStyle]}
+        >
+          {OPTIONS.map((option) => (
             <Pressable
-              style={[styles.option, shadow.card]}
-              onPress={() => openForm(OPTIONS[0].type)}
+              key={option.type}
+              style={({ pressed }) => [
+                styles.option,
+                shadow.card,
+                pressed && styles.optionPressed,
+              ]}
+              onPress={() => openForm(option.type)}
               accessibilityRole="button"
-              accessibilityLabel="Catat pengeluaran"
+              accessibilityLabel={`Catat ${option.label.toLowerCase()}`}
             >
-              <View style={[styles.optionIcon, { backgroundColor: OPTIONS[0].soft }]}>
-                <Ionicons name={OPTIONS[0].icon} size={16} color={OPTIONS[0].color} />
+              <View style={[styles.optionIcon, { backgroundColor: option.soft }]}>
+                <Ionicons name={option.icon} size={16} color={option.color} />
               </View>
-              <Text style={styles.optionText}>{OPTIONS[0].label}</Text>
+              <Text style={styles.optionText}>{option.label}</Text>
             </Pressable>
-          </Animated.View>
-
-          <Animated.View
-            pointerEvents={open ? 'auto' : 'none'}
-            style={[styles.optionWrap, incomeStyle]}
-          >
-            <Pressable
-              style={[styles.option, shadow.card]}
-              onPress={() => openForm(OPTIONS[1].type)}
-              accessibilityRole="button"
-              accessibilityLabel="Catat pemasukan"
-            >
-              <View style={[styles.optionIcon, { backgroundColor: OPTIONS[1].soft }]}>
-                <Ionicons name={OPTIONS[1].icon} size={16} color={OPTIONS[1].color} />
-              </View>
-              <Text style={styles.optionText}>{OPTIONS[1].label}</Text>
-            </Pressable>
-          </Animated.View>
-        </View>
+          ))}
+        </Animated.View>
 
         <Pressable
           style={({ pressed }) => [
@@ -197,7 +182,6 @@ const createStyles = (colors: ThemeColors) =>
       zIndex: 30,
     },
     menu: { alignItems: 'flex-end', gap: spacing.sm },
-    optionWrap: { alignItems: 'flex-end' },
     option: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -209,6 +193,7 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
     },
+    optionPressed: { opacity: 0.82 },
     optionIcon: {
       width: 24,
       height: 24,

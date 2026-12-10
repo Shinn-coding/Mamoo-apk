@@ -1,11 +1,17 @@
 /**
  * OCR resi on-device (Google ML Kit, model Latin).
  * Tidak ada gambar yang keluar dari HP.
+ *
+ * Gambar dinormalisasi dulu ke JPEG di cache supaya ML Kit menerima file
+ * yang valid dan ukurannya aman, termasuk gambar dari share intent.
  */
 import { File } from 'expo-file-system';
-import TextRecognition, {
-  TextRecognitionScript,
-} from '@react-native-ml-kit/text-recognition';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { recognizeText } from '@infinitered/react-native-mlkit-text-recognition';
+
+const OCR_TIMEOUT_MS = 45_000;
+const MAX_IMAGE_WIDTH = 2000;
+const MAX_IMAGE_HEIGHT = 3000;
 
 /**
  * expo-share-intent mengembalikan path cache tanpa skema (`/data/...`).
@@ -29,6 +35,29 @@ function imagePreflight(uri: string): void {
   }
 }
 
+/**
+ * Decode + resize + re-encode ke JPEG. Ini menghindari gambar HEIC/PNG besar
+ * atau URI content:// yang tidak bisa dibaca langsung oleh native ML Kit.
+ */
+async function prepareImage(uri: string): Promise<string> {
+  try {
+    const context = ImageManipulator.manipulate(uri, {
+      maxWidth: MAX_IMAGE_WIDTH,
+      maxHeight: MAX_IMAGE_HEIGHT,
+    });
+    const image = await context.renderAsync();
+    const result = await image.saveAsync({
+      compress: 0.9,
+      format: SaveFormat.JPEG,
+    });
+    return result.uri;
+  } catch {
+    // Kalau manipulasi gagal (misalnya gambar sudah kecil), OCR masih bisa
+    // mencoba URI asli. Error yang sebenarnya akan muncul dari ML Kit.
+    return uri;
+  }
+}
+
 export async function recognizeReceiptText(imageUri: string): Promise<string> {
   const uri = normalizeFileUri(imageUri);
   imagePreflight(uri);
@@ -36,11 +65,15 @@ export async function recognizeReceiptText(imageUri: string): Promise<string> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      TextRecognition.recognize(uri, TextRecognitionScript.LATIN),
+      (async () => {
+        const preparedUri = await prepareImage(uri);
+        imagePreflight(preparedUri);
+        return recognizeText(preparedUri);
+      })(),
       new Promise<never>((_resolve, reject) => {
         timeout = setTimeout(
           () => reject(new Error('OCR terlalu lama (45 detik). Coba gambar yang lebih kecil.')),
-          45_000,
+          OCR_TIMEOUT_MS,
         );
       }),
     ]);

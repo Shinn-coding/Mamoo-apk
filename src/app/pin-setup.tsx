@@ -1,6 +1,7 @@
 /** Modal aktifkan / ubah kunci PIN: masukkan PIN baru 4–6 digit, lalu ulangi. */
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { useRouter } from 'expo-router';
 
 import { savePinHash, MAX_PIN_LENGTH, MIN_PIN_LENGTH } from '@/utils/pin';
@@ -60,7 +61,7 @@ export default function PinSetupScreen() {
       try {
         await savePinHash(pin);
         await changeAppLock(true);
-        Alert.alert('Kunci aktif', 'Aplikasi akan meminta PIN setiap kali dibuka.');
+        showAlert('Kunci aktif', 'Aplikasi akan meminta PIN setiap kali dibuka.');
         router.back();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Gagal menyimpan PIN.');

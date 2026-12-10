@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { Stack, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -72,7 +73,7 @@ export default function WalletsScreen() {
     if (!editor) return;
     const name = editor.name.trim();
     if (!name) {
-      Alert.alert('Nama kosong', 'Isi nama dompet dulu ya.');
+      showAlert('Nama kosong', 'Isi nama dompet dulu ya.');
       return;
     }
     try {
@@ -90,12 +91,12 @@ export default function WalletsScreen() {
       setEditor(null);
       await reload();
     } catch (error) {
-      Alert.alert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
+      showAlert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
     }
   };
 
   const archive = (wallet: Wallet) => {
-    Alert.alert(
+    showAlert(
       `Arsipkan "${wallet.name}"?`,
       'Dompet hilang dari pilihan, tapi saldo dan transaksinya tetap aman.',
       [
@@ -108,7 +109,7 @@ export default function WalletsScreen() {
               try {
                 await archiveWallet(wallet.id);
               } catch (error) {
-                Alert.alert(
+                showAlert(
                   'Tidak bisa diarsipkan',
                   error instanceof Error ? error.message : 'Coba lagi ya.',
                 );
@@ -129,7 +130,7 @@ export default function WalletsScreen() {
         bump();
         await reload();
       } catch (error) {
-        Alert.alert('Gagal', error instanceof Error ? error.message : 'Coba lagi ya.');
+        showAlert('Gagal', error instanceof Error ? error.message : 'Coba lagi ya.');
       }
     })();
   };

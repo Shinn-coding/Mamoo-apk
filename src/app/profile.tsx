@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  type AlertButton,
 } from 'react-native';
+import { showAlert, type AlertButtonLike } from '@/components/ui/dialog';
 import { Stack } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -50,7 +49,7 @@ export default function ProfileScreen() {
         const version = await pickProfilePhoto(source);
         if (version) await refreshSettings();
       } catch (error) {
-        Alert.alert(
+        showAlert(
           'Foto gagal dipasang',
           error instanceof Error ? error.message : 'Coba pilih foto lain ya.',
         );
@@ -68,7 +67,7 @@ export default function ProfileScreen() {
         await removeProfilePhoto();
         await refreshSettings();
       } catch (error) {
-        Alert.alert(
+        showAlert(
           'Foto gagal dihapus',
           error instanceof Error ? error.message : 'Coba lagi ya.',
         );
@@ -80,12 +79,12 @@ export default function ProfileScreen() {
 
   const openPhotoMenu = () => {
     if (busy) return;
-    const buttons: AlertButton[] = [
+    const buttons: AlertButtonLike[] = [
       { text: 'Pilih dari Galeri', onPress: () => choosePhoto('library') },
       { text: 'Ambil dari Kamera', onPress: () => choosePhoto('camera') },
       { text: 'Batal', style: 'cancel' },
     ];
-    Alert.alert(
+    showAlert(
       'Foto Profil',
       `Pilih sumber foto. Maksimal ${PROFILE_PHOTO_MAX_MB} MB dan otomatis diperkecil.`,
       buttons,
@@ -93,7 +92,7 @@ export default function ProfileScreen() {
   };
 
   const confirmDeletePhoto = () => {
-    Alert.alert('Hapus foto profil?', 'Foto akan dihapus dari HP ini.', [
+    showAlert('Hapus foto profil?', 'Foto akan dihapus dari HP ini.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: deletePhoto },
     ]);
@@ -107,14 +106,14 @@ export default function ProfileScreen() {
         const clean = sanitizeProfileName(name);
         await changeProfileName(clean);
         setName(clean);
-        Alert.alert(
+        showAlert(
           'Tersimpan',
           clean
             ? `Halo, ${clean}! Nama profilmu sudah diperbarui.`
             : 'Nama profil dikosongkan.',
         );
       } catch (error) {
-        Alert.alert(
+        showAlert(
           'Gagal menyimpan',
           error instanceof Error ? error.message : 'Coba lagi ya.',
         );

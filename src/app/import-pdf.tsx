@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { File } from 'expo-file-system';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -350,7 +350,7 @@ export default function ImportScreen() {
   const applyMapping = async () => {
     if (!table) return;
     if (missingRoles(mapping).length) {
-      Alert.alert('Peta kolom belum lengkap', 'Pilih minimal tanggal, keterangan, dan nominal.');
+      showAlert('Peta kolom belum lengkap', 'Pilih minimal tanggal, keterangan, dan nominal.');
       return;
     }
     setApplying(true);
@@ -423,14 +423,14 @@ export default function ImportScreen() {
 
       const result = await insertImportedTransactions(payload);
       bump();
-      Alert.alert(
+      showAlert(
         'Impor selesai',
         `${result.inserted} transaksi ditambahkan.` +
           (result.skipped ? `\n${result.skipped} dilewati karena sudah pernah diimpor.` : ''),
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (caught) {
-      Alert.alert('Gagal impor', errorMessage(caught));
+      showAlert('Gagal impor', errorMessage(caught));
     } finally {
       setSaving(false);
     }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/components/ui/dialog';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -75,11 +76,11 @@ export default function SavingsScreen() {
   const save = async () => {
     const target = parseAmountInput(targetText);
     if (!name.trim()) {
-      Alert.alert('Nama kosong', 'Isi nama target dulu ya.');
+      showAlert('Nama kosong', 'Isi nama target dulu ya.');
       return;
     }
     if (target <= 0) {
-      Alert.alert('Nominal kosong', 'Isi target nominal lebih dari Rp 0.');
+      showAlert('Nominal kosong', 'Isi target nominal lebih dari Rp 0.');
       return;
     }
     try {
@@ -99,7 +100,7 @@ export default function SavingsScreen() {
       setEditorOpen(false);
       await reload();
     } catch (error) {
-      Alert.alert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
+      showAlert('Gagal menyimpan', error instanceof Error ? error.message : 'Coba lagi ya.');
     }
   };
 
