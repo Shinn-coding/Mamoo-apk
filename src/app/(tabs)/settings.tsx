@@ -339,8 +339,8 @@ export default function SettingsScreen() {
           <Pressable style={styles.navRow} onPress={() => router.push('/import-pdf' as never)}>
             <Ionicons name="document-text-outline" size={20} color={colors.primary} />
             <View style={styles.navTextWrap}>
-              <Text style={styles.navLabel}>Impor Mutasi PDF</Text>
-              <Text style={styles.navHint}>Rekening Koran SeaBank → transaksi otomatis</Text>
+              <Text style={styles.navLabel}>Impor Mutasi & Resi</Text>
+              <Text style={styles.navHint}>PDF, CSV/TSV, atau gambar resi → transaksi otomatis</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
@@ -348,14 +348,14 @@ export default function SettingsScreen() {
             style={styles.navRow}
             onPress={() =>
               Alert.alert(
-                'Bagikan resi ke Mamoo',
-                'Buka aplikasi bank atau e-wallet, buka detail transaksi, ketuk Bagikan, lalu pilih Mamoo. Resi dibaca offline di HP dan kamu tetap bisa memeriksa sebelum menyimpan.',
+                'Bagikan resi atau mutasi ke Mamoo',
+                'Buka aplikasi bank atau e-wallet, pilih resi/gambar atau file mutasi, ketuk Bagikan, lalu pilih Mamoo. File dibaca offline di HP dan kamu tetap bisa memeriksa sebelum menyimpan.',
               )
             }
           >
             <Ionicons name="share-social-outline" size={20} color={colors.primary} />
             <View style={styles.navTextWrap}>
-              <Text style={styles.navLabel}>Bagikan Resi ke Mamoo</Text>
+              <Text style={styles.navLabel}>Bagikan Resi atau Mutasi</Text>
               <Text style={styles.navHint}>Dari aplikasi bank/e-wallet → Bagikan → Mamoo</Text>
             </View>
             <Ionicons name="information-circle-outline" size={18} color={colors.textMuted} />
@@ -440,7 +440,7 @@ export default function SettingsScreen() {
           </Text>
           <View style={styles.aboutRow}>
             <Text style={styles.aboutLabel}>Versi aplikasi</Text>
-            <Text style={styles.aboutValue}>{Constants.expoConfig?.version ?? '1.2.5'}</Text>
+            <Text style={styles.aboutValue}>{Constants.expoConfig?.version ?? '1.3.0'}</Text>
           </View>
           <Text style={styles.copyright}>© 2026 @Shinn-dev</Text>
         </View>

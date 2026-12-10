@@ -92,14 +92,101 @@ function refsOf(dict: string, key: string): number[] {
   return [...match[1].matchAll(/(\d+)\s+0\s+R/g)].map((ref) => Number(ref[1]));
 }
 
-function readFontResources(dict: string): Map<string, number> | null {
-  const block = /\/Font\s*<<([\s\S]*?)>>/.exec(dict);
-  if (!block) return null;
+function refOf(dict: string, key: string): number | null {
+  const match = new RegExp(`/${key}\\s+(\\d+)\\s+0\\s+R`).exec(dict);
+  return match ? Number(match[1]) : null;
+}
+
+function fontMapFrom(block: string): Map<string, number> | null {
   const map = new Map<string, number>();
-  for (const match of block[1].matchAll(/\/([A-Za-z0-9.#-]+)\s+(\d+)\s+0\s+R/g)) {
+  for (const match of block.matchAll(/\/([A-Za-z0-9.#-]+)\s+(\d+)\s+0\s+R/g)) {
     map.set(match[1], Number(match[2]));
   }
   return map.size ? map : null;
+}
+
+function readFontResources(
+  objects: Map<number, PdfObject>,
+  dict: string,
+  depth = 0,
+): Map<string, number> | null {
+  if (depth > 4) return null;
+
+  const inline = /\/Font\s*<<([\s\S]*?)>>/.exec(dict);
+  if (inline) return fontMapFrom(inline[1]);
+
+  const fontRef = refOf(dict, 'Font');
+  if (fontRef !== null) {
+    const fontObject = objects.get(fontRef);
+    if (fontObject) {
+      const block = /<<([\s\S]*?)>>/.exec(fontObject.dict);
+      const map = fontMapFrom(block ? block[1] : fontObject.dict);
+      if (map) return map;
+    }
+  }
+
+  const resourcesRef = refOf(dict, 'Resources');
+  if (resourcesRef !== null) {
+    const resources = objects.get(resourcesRef);
+    if (resources) return readFontResources(objects, resources.dict, depth + 1);
+  }
+
+  return null;
+}
+
+/**
+ * Object stream (PDF 1.5+): object 45 berisi kamus halaman/font, bukan
+ * `45 0 obj` biasa. Inflate stream-nya, baca header (jumlah objek + offset
+ * objek pertama), lalu masukkan tiap objek ke peta utama.
+ */
+function parseObjectStreams(objects: Map<number, PdfObject>): void {
+  const streams = [...objects.values()].filter((object) =>
+    /\/Type\s*\/ObjStm\b/.test(object.dict),
+  );
+  for (const object of streams) {
+    const data = inflateStream(object);
+    if (!data) continue;
+
+    const declaredCount = /\/N\s+(\d+)/.exec(object.dict);
+    const declaredFirst = /\/First\s+(\d+)/.exec(object.dict);
+    let count = declaredCount ? Number(declaredCount[1]) : 0;
+    let first = declaredFirst ? Number(declaredFirst[1]) : -1;
+    let cursor = 0;
+
+    if (count > 0 && first >= 0) {
+      // PDF 1.5: header "N First" lalu N pasangan. Sebagian produsen
+      // (mis. Jago) menaruh N/First di kamus dan langsung mulai dari pasangan.
+      const prefix = /^\s*(\d+)\s+(\d+)\s*/.exec(data);
+      if (prefix && Number(prefix[1]) === count && Number(prefix[2]) === first) {
+        cursor = prefix[0].length;
+      }
+    } else {
+      const header = /^\s*(\d+)\s+(\d+)\s*/.exec(data);
+      if (!header) continue;
+      count = Number(header[1]);
+      first = Number(header[2]);
+      cursor = header[0].length;
+    }
+
+    if (!Number.isFinite(count) || !Number.isFinite(first) || count <= 0) continue;
+
+    const pairs: { num: number; offset: number }[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const pair = /^\s*(\d+)\s+(\d+)\s*/.exec(data.slice(cursor));
+      if (!pair) break;
+      pairs.push({ num: Number(pair[1]), offset: Number(pair[2]) });
+      cursor += pair[0].length;
+    }
+
+    for (let index = 0; index < pairs.length; index += 1) {
+      const start = first + pairs[index].offset;
+      const end =
+        index + 1 < pairs.length ? first + pairs[index + 1].offset : data.length;
+      const body = data.slice(start, end).trim();
+      if (!body || objects.has(pairs[index].num)) continue;
+      objects.set(pairs[index].num, { num: pairs[index].num, dict: body, stream: null });
+    }
+  }
 }
 
 function hexToUnicode(hex: string): string {
@@ -394,42 +481,73 @@ function runContent(content: string, decoders: Map<string, FontDecoder>): PdfTex
   return items;
 }
 
+type PageEntry = { num: number; fonts: Map<string, number> | null };
+
+function findCatalogPages(objects: Map<number, PdfObject>): number | null {
+  for (const object of objects.values()) {
+    if (!/\/Type\s*\/Catalog\b/.test(object.dict)) continue;
+    const pages = refOf(object.dict, 'Pages');
+    if (pages !== null) return pages;
+  }
+  for (const object of objects.values()) {
+    if (/\/Type\s*\/Pages\b/.test(object.dict)) return object.num;
+  }
+  return null;
+}
+
+function collectPages(
+  objects: Map<number, PdfObject>,
+  num: number,
+  inheritedFonts: Map<string, number> | null,
+  out: PageEntry[],
+  visited: Set<number>,
+): void {
+  if (visited.has(num)) return;
+  visited.add(num);
+  const object = objects.get(num);
+  if (!object) return;
+
+  const fonts = readFontResources(objects, object.dict) ?? inheritedFonts;
+
+  if (/\/Type\s*\/Page\b/.test(object.dict)) {
+    out.push({ num, fonts });
+    return;
+  }
+  if (!/\/Type\s*\/Pages\b/.test(object.dict)) return;
+
+  for (const kid of refsOf(object.dict, 'Kids')) {
+    collectPages(objects, kid, fonts, out, visited);
+  }
+}
+
 export function extractPdfText(bytes: Uint8Array): PdfPage[] {
   const source = latin1(bytes);
   const objects = parseObjects(source, bytes);
+  parseObjectStreams(objects);
 
-  let order: number[] = [];
-  for (const object of objects.values()) {
-    if (/\/Type\s*\/Pages\b/.test(object.dict)) {
-      order = refsOf(object.dict, 'Kids');
-      if (order.length) break;
-    }
+  const pagesRoot = findCatalogPages(objects);
+  const entries: PageEntry[] = [];
+  if (pagesRoot !== null) {
+    collectPages(objects, pagesRoot, null, entries, new Set());
   }
-  if (!order.length) {
-    order = [...objects.values()]
-      .filter((object) => /\/Type\s*\/Page\b/.test(object.dict))
-      .map((object) => object.num)
-      .sort((a, b) => a - b);
-  }
-
-  let inheritedFonts: Map<string, number> | null = null;
-  for (const object of objects.values()) {
-    if (/\/Type\s*\/Pages\b/.test(object.dict)) {
-      inheritedFonts = readFontResources(object.dict);
-      if (inheritedFonts) break;
+  if (!entries.length) {
+    for (const object of objects.values()) {
+      if (/\/Type\s*\/Page\b/.test(object.dict)) {
+        entries.push({ num: object.num, fonts: readFontResources(objects, object.dict) });
+      }
     }
+    entries.sort((a, b) => a.num - b.num);
   }
 
   const pages: PdfPage[] = [];
-  for (const num of order) {
-    const object = objects.get(num);
+  for (const entry of entries) {
+    const object = objects.get(entry.num);
     if (!object) continue;
     const contentRefs = refsOf(object.dict, 'Contents');
     if (!contentRefs.length) continue;
-    const fontRefs = readFontResources(object.dict) ?? inheritedFonts;
     const decoders = new Map<string, FontDecoder>();
-    if (fontRefs) {
-      for (const [name, fontNum] of fontRefs) {
+    if (entry.fonts) {
+      for (const [name, fontNum] of entry.fonts) {
         decoders.set(name, buildDecoder(objects.get(fontNum), objects));
       }
     }

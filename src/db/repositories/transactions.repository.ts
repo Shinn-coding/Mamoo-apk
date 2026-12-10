@@ -115,6 +115,40 @@ export async function deleteTransaction(id: number): Promise<void> {
   await db.runAsync('DELETE FROM transactions WHERE id = ?;', [id]);
 }
 
+export type TransactionRange = { from?: string; to?: string };
+
+function rangeQuery(range: TransactionRange): { where: string; params: string[] } {
+  const conditions: string[] = [];
+  const params: string[] = [];
+  if (range.from) {
+    conditions.push('date >= ?');
+    params.push(range.from);
+  }
+  if (range.to) {
+    conditions.push('date <= ?');
+    params.push(range.to);
+  }
+  return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params };
+}
+
+export async function countTransactions(range: TransactionRange = {}): Promise<number> {
+  const db = getDb();
+  const { where, params } = rangeQuery(range);
+  const row = await db.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM transactions ${where};`,
+    params,
+  );
+  return row?.count ?? 0;
+}
+
+/** Hapus semua transaksi pada rentang tanggal (tanpa filter = seluruh data). */
+export async function deleteAllTransactions(range: TransactionRange = {}): Promise<number> {
+  const db = getDb();
+  const { where, params } = rangeQuery(range);
+  const result = await db.runAsync(`DELETE FROM transactions ${where};`, params);
+  return result.changes;
+}
+
 export async function getTransaction(id: number): Promise<Transaction | null> {
   const db = getDb();
   const row = await db.getFirstAsync<Transaction>('SELECT * FROM transactions WHERE id = ?;', [id]);

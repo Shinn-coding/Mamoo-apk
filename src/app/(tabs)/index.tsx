@@ -7,7 +7,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { BudgetCard } from '@/components/budget/budget-card';
 import { Card, MutedText, SectionTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Fab } from '@/components/ui/fab';
+import { CatatButton } from '@/components/ui/catat-button';
 import { GlassSceneTarget } from '@/components/ui/glass-scene';
 import { PageHeader } from '@/components/ui/page-header';
 import { ProfileAvatar } from '@/components/ui/profile-avatar';
@@ -113,7 +113,7 @@ export default function HomeScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: clearance }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: clearance + 72 }}>
         <View style={styles.heroWrap}>
         <HeroShell>
           <View style={[styles.heroSheen, styles.heroSheenTop]} pointerEvents="none" />
@@ -191,7 +191,7 @@ export default function HomeScreen() {
             <EmptyState
               icon="swap-horizontal-outline"
               title="Belum ada transaksi"
-              message="Ketuk tombol + di kanan bawah untuk mencatat pengeluaran pertamamu."
+              message="Ketuk tombol Catat di kanan bawah untuk mencatat pengeluaran pertamamu."
             />
           ) : (
             <View style={styles.recentList}>
@@ -248,7 +248,7 @@ export default function HomeScreen() {
       </View>
       </ScrollView>
 
-      <Fab />
+      <CatatButton />
     </GlassSceneTarget>
   );
 }

@@ -119,7 +119,7 @@ function parseDate(text: string): string | null {
 
 function cleanMerchant(value: string): string | null {
   let text = value.replace(/^[:.\-\s]+/, '').replace(/\s+/g, ' ').trim();
-  // "Outlet Warteg Kharisma, D" → buang potongan alamat setelah koma.
+  // "Toko Contoh, Kota" → buang potongan alamat setelah koma.
   text = text.replace(/,\s*[A-Za-z]$/, '');
   text = text.replace(/[.,;:\-]+$/, '').trim();
   if (!text || /^(rp|idr)\b/i.test(text) || text.length < 3) return null;

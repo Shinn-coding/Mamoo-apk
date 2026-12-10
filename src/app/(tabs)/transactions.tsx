@@ -1,19 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AppIcon } from '@/components/ui/app-icon';
-import { Fab } from '@/components/ui/fab';
+import { CatatButton } from '@/components/ui/catat-button';
 import { GlassSceneTarget } from '@/components/ui/glass-scene';
 import { PageHeader } from '@/components/ui/page-header';
 import { useTabBarClearance } from '@/components/ui/glass-tab-bar';
 import { listCategories } from '@/db/repositories/categories.repository';
 import { listWallets } from '@/db/repositories/wallets.repository';
-import { listTransactions, type TransactionFilter } from '@/db/repositories/transactions.repository';
+import {
+  countTransactions,
+  deleteAllTransactions,
+  listTransactions,
+  type TransactionFilter,
+} from '@/db/repositories/transactions.repository';
 import { useAppStore } from '@/store/use-app-store';
-import { useDataVersion } from '@/store/use-data-store';
+import { useDataStore, useDataVersion } from '@/store/use-data-store';
 import {
   addMonths,
   formatDateRange,
@@ -36,12 +51,17 @@ export default function TransactionsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const version = useDataVersion();
+  const bump = useDataStore((state) => state.bump);
   const cycleStartDay = useAppStore((state) => state.settings.budgetCycleStartDay);
   const clearance = useTabBarClearance();
 
   const [cycleStart, setCycleStart] = useState(() => getCycleRange(todayLocal(), cycleStartDay).start);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteScope, setDeleteScope] = useState<'month' | 'all'>('month');
+  const [deleteCounts, setDeleteCounts] = useState<{ month: number; all: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
@@ -103,20 +123,76 @@ export default function TransactionsScreen() {
     ]);
   };
 
+  const openDeleteAll = async () => {
+    setDeleteScope('month');
+    setDeleteCounts(null);
+    setDeleteOpen(true);
+    try {
+      const [month, all] = await Promise.all([
+        countTransactions({ from: cycle.start, to: cycle.end }),
+        countTransactions(),
+      ]);
+      setDeleteCounts({ month, all });
+    } catch (caught) {
+      setDeleteOpen(false);
+      Alert.alert(
+        'Gagal memuat jumlah',
+        caught instanceof Error ? caught.message : 'Terjadi kesalahan.',
+      );
+    }
+  };
+
+  const closeDeleteAll = () => {
+    if (!deleting) setDeleteOpen(false);
+  };
+
+  const selectedDeleteCount =
+    deleteScope === 'month' ? (deleteCounts?.month ?? 0) : (deleteCounts?.all ?? 0);
+
+  const confirmDeleteAll = async () => {
+    if (deleting || !deleteCounts || !selectedDeleteCount) return;
+    setDeleting(true);
+    try {
+      const removed = await deleteAllTransactions(
+        deleteScope === 'month' ? { from: cycle.start, to: cycle.end } : {},
+      );
+      bump();
+      setDeleteOpen(false);
+      Alert.alert('Transaksi dihapus', `${removed} transaksi dihapus permanen.`);
+    } catch (caught) {
+      Alert.alert(
+        'Gagal menghapus',
+        caught instanceof Error ? caught.message : 'Terjadi kesalahan.',
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <GlassSceneTarget name="transactions" style={styles.container}>
       <PageHeader
         title="Transaksi"
         action={
-          <Pressable
-            style={styles.manageButton}
-            onPress={openManageMenu}
-            accessibilityRole="button"
-            accessibilityLabel="Kelola dompet dan kategori"
-          >
-            <Ionicons name="options-outline" size={14} color={colors.primary} />
-            <Text style={styles.manageText}>Dompet & Kategori</Text>
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              style={styles.manageButton}
+              onPress={openManageMenu}
+              accessibilityRole="button"
+              accessibilityLabel="Kelola dompet dan kategori"
+            >
+              <Ionicons name="options-outline" size={14} color={colors.primary} />
+              <Text style={styles.manageText}>Dompet & Kategori</Text>
+            </Pressable>
+            <Pressable
+              style={styles.trashButton}
+              onPress={() => void openDeleteAll()}
+              accessibilityRole="button"
+              accessibilityLabel="Hapus semua transaksi"
+            >
+              <Ionicons name="trash-outline" size={17} color={colors.expense} />
+            </Pressable>
+          </View>
         }
       />
 
@@ -171,12 +247,12 @@ export default function TransactionsScreen() {
       <SectionList
         sections={sections}
         keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={[styles.list, { paddingBottom: clearance }]}
+        contentContainerStyle={[styles.list, { paddingBottom: clearance + 72 }]}
         ListEmptyComponent={
           <EmptyState
             icon="swap-horizontal-outline"
             title="Belum ada transaksi"
-            message="Ketuk tombol + untuk mencatat pengeluaran atau pemasukan pertamamu."
+            message="Ketuk tombol Catat untuk mencatat pengeluaran atau pemasukan pertamamu."
           />
         }
         renderSectionHeader={({ section }) => (
@@ -221,7 +297,70 @@ export default function TransactionsScreen() {
         }}
       />
 
-      <Fab />
+      <ConfirmDialog
+        visible={deleteOpen}
+        title="Hapus semua transaksi?"
+        description="Tindakan ini permanen dan tidak bisa dibatalkan. Pilih cakupan yang mau dihapus."
+        icon="trash-outline"
+        confirmLabel={deleteCounts ? `Hapus ${selectedDeleteCount}` : 'Hapus'}
+        cancelLabel="Batal"
+        destructive
+        busy={deleting}
+        confirmDisabled={!deleteCounts || selectedDeleteCount === 0}
+        onCancel={closeDeleteAll}
+        onConfirm={() => void confirmDeleteAll()}
+      >
+        {deleteCounts ? (
+          <View style={styles.scopeList}>
+            <Pressable
+              style={[
+                styles.scopeOption,
+                deleteScope === 'month' && styles.scopeOptionActive,
+              ]}
+              onPress={() => setDeleteScope('month')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: deleteScope === 'month' }}
+            >
+              <View style={[styles.radio, deleteScope === 'month' && styles.radioActive]}>
+                {deleteScope === 'month' ? <View style={styles.radioDot} /> : null}
+              </View>
+              <View style={styles.scopeTextWrap}>
+                <Text style={styles.scopeTitle}>Bulan ini</Text>
+                <Text style={styles.scopeDetail}>
+                  {formatDateRange(cycle.start, cycle.end)}
+                </Text>
+              </View>
+              <Text style={styles.scopeCount}>{deleteCounts.month}</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.scopeOption, deleteScope === 'all' && styles.scopeOptionActive]}
+              onPress={() => setDeleteScope('all')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: deleteScope === 'all' }}
+            >
+              <View style={[styles.radio, deleteScope === 'all' && styles.radioActive]}>
+                {deleteScope === 'all' ? <View style={styles.radioDot} /> : null}
+              </View>
+              <View style={styles.scopeTextWrap}>
+                <Text style={styles.scopeTitle}>Semua transaksi</Text>
+                <Text style={styles.scopeDetail}>Seluruh riwayat di HP ini</Text>
+              </View>
+              <Text style={styles.scopeCount}>{deleteCounts.all}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.countLoading}>
+            <ActivityIndicator color="#176B43" size="small" />
+            <Text style={styles.scopeDetail}>Menghitung transaksi…</Text>
+          </View>
+        )}
+        <Text style={styles.deleteWarning}>
+          Saldo awal juga termasuk. Data yang sudah dihapus tidak bisa dikembalikan.
+        </Text>
+      </ConfirmDialog>
+
+      <CatatButton />
     </GlassSceneTarget>
   );
 }
@@ -254,6 +393,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primaryLight,
   },
   manageText: { color: colors.primary, fontWeight: '700', fontSize: 12 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  trashButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.dangerSoft,
+  },
   filterRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -310,4 +458,39 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   rowTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
   rowSub: { fontSize: 12, color: colors.textMuted },
   rowAmount: { fontSize: 15, fontWeight: '700' },
+  scopeList: { gap: spacing.sm },
+  scopeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#C8D3CB',
+    backgroundColor: '#FFFFFF',
+  },
+  scopeOptionActive: { borderColor: '#176B43', backgroundColor: '#F3FAF6' },
+  radio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#C8D3CB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioActive: { borderColor: '#176B43' },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#176B43' },
+  scopeTextWrap: { flex: 1, gap: 2 },
+  scopeTitle: { fontSize: 14, fontWeight: '700', color: '#18251E' },
+  scopeDetail: { fontSize: 12, color: '#526158' },
+  scopeCount: { fontSize: 16, fontWeight: '800', color: '#176B43' },
+  countLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+  },
+  deleteWarning: { fontSize: 11, lineHeight: 16, color: '#526158' },
 });

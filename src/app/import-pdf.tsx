@@ -1,24 +1,59 @@
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Stack, router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { File } from 'expo-file-system';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { ColumnMappingCard } from '@/components/import/mapping-card';
 import { listCategories } from '@/db/repositories/categories.repository';
+import { getSetting, setSetting } from '@/db/repositories/settings.repository';
 import { insertImportedTransactions } from '@/db/repositories/transactions.repository';
 import { getDefaultWallet } from '@/db/repositories/wallets.repository';
 import {
+  autoMap,
   buildSourceRefs,
-  isSeabankStatement,
-  parseSeabankStatement,
+  buildTable,
+  missingRoles,
+  parsePdfStatement,
+  parseTable,
+  parseTextStatement,
   type BankStatement,
-} from '@/features/import/seabank';
+  type ColumnMapping,
+  type ParsedTable,
+  type PendingImport,
+} from '@/features/import';
+import { sourceKindFor, usePendingImportStore } from '@/features/import/pending';
+import { normalizeFileUri, recognizeReceiptText } from '@/features/receipt/ocr';
+import { parseReceipt, type ParsedReceipt } from '@/features/receipt/parse-receipt';
 import { useDataStore } from '@/store/use-data-store';
 import { guessCategoryName, resolveCategoryId } from '@/utils/category-rules';
-import { formatDateRange } from '@/utils/date';
+import { formatDateRange, todayLocal } from '@/utils/date';
 import { formatRupiah } from '@/utils/format';
 import { extractPdfText } from '@/utils/pdf/extract';
 import { useTheme, useThemedStyles } from '@/theme/theme-provider';
 import { radius, spacing, surfaceCard, type ThemeColors } from '@/theme/theme';
+
+const MAPPING_PREFIX = 'import_mapping:';
+const DOCUMENT_TYPES = [
+  'application/pdf',
+  'text/csv',
+  'text/comma-separated-values',
+  'text/tab-separated-values',
+  'text/plain',
+  'image/*',
+];
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function dayLabel(iso: string): string {
   const [year, month, day] = iso.split('-').map(Number);
@@ -28,56 +63,321 @@ function dayLabel(iso: string): string {
   });
 }
 
-export default function ImportPdfScreen() {
+function receiptStatement(parsed: ParsedReceipt): BankStatement | null {
+  if (!parsed.amount) return null;
+  const date = parsed.date ?? todayLocal();
+  return {
+    bank: parsed.source ?? 'Resi',
+    account: null,
+    periodStart: date,
+    periodEnd: date,
+    rows: [
+      {
+        date,
+        note: parsed.note ?? 'Resi',
+        amount: parsed.amount,
+        type: parsed.type,
+      },
+    ],
+  };
+}
+
+export default function ImportScreen() {
   const styles = useThemedStyles(createStyles);
   const { colors } = useTheme();
   const bump = useDataStore((state) => state.bump);
+  const pending = usePendingImportStore((state) => state.pending);
+  const params = useLocalSearchParams<{ share?: string | string[] }>();
+  const shareToken = Array.isArray(params.share) ? params.share[0] : params.share;
 
   const [parsing, setParsing] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statement, setStatement] = useState<BankStatement | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [table, setTable] = useState<ParsedTable | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [needsMapping, setNeedsMapping] = useState(false);
+  const [sourceName, setSourceName] = useState('');
+  const [mode, setMode] = useState<'receipt' | 'statement'>('statement');
+  const [ocrText, setOcrText] = useState<string | null>(null);
+  const [receiptParsed, setReceiptParsed] = useState<ParsedReceipt | null>(null);
+  const [textStatement, setTextStatement] = useState<BankStatement | null>(null);
 
   const rows = statement?.rows ?? [];
-  const chosenCount = rows.reduce((count, _row, index) => count + (selected.has(index) ? 1 : 0), 0);
+  const chosenCount = rows.reduce(
+    (count, _row, index) => count + (selected.has(index) ? 1 : 0),
+    0,
+  );
+  const incomeTotal = rows
+    .filter((row) => row.type === 'income')
+    .reduce((total, row) => total + row.amount, 0);
+  const expenseTotal = rows
+    .filter((row) => row.type === 'expense')
+    .reduce((total, row) => total + row.amount, 0);
 
-  const pickFile = async () => {
+  const applyStatement = (next: BankStatement, source: string) => {
+    setStatement(next);
+    setSelected(new Set(next.rows.map((_row, index) => index)));
+    setError(null);
+    setNeedsMapping(false);
+    setTable(null);
+    setSourceName(source);
+  };
+
+  const readTextFile = async (file: PendingImport): Promise<string> => {
+    const uri = normalizeFileUri(file.uri);
+    const handle = new File(uri);
+    if (!handle.exists) throw new Error(`File tidak ditemukan di HP: ${uri}`);
+    if (handle.size === 0) throw new Error('File kosong (0 byte).');
+    return handle.text();
+  };
+
+  const parseCsvText = async (text: string, name: string) => {
+    const nextTable = buildTable(text);
+    let nextMapping = autoMap(nextTable.headers);
+    const saved = await getSetting(`${MAPPING_PREFIX}${nextTable.fingerprint}`);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved) as Record<string, unknown>;
+        const valid: ColumnMapping = {};
+        for (const [role, index] of Object.entries(parsed)) {
+          if (typeof index === 'number' && index >= 0 && index < nextTable.headers.length) {
+            valid[role as keyof ColumnMapping] = index;
+          }
+        }
+        nextMapping = { ...nextMapping, ...valid };
+      } catch {
+        // Peta lama rusak — pakai hasil deteksi otomatis.
+      }
+    }
+
+    if (missingRoles(nextMapping).length) {
+      setTable(nextTable);
+      setMapping(nextMapping);
+      setNeedsMapping(true);
+      setStatement(null);
+      setSelected(new Set());
+      setSourceName(name);
+      return;
+    }
+    try {
+      applyStatement(parseTable(nextTable, nextMapping, 'CSV'), name);
+    } catch (caught) {
+      // Tampilkan peta kolom supaya pengguna bisa membetulkan kolom yang
+      // salah terdeteksi, bukan hanya melihat error.
+      setTable(nextTable);
+      setMapping(nextMapping);
+      setNeedsMapping(true);
+      setStatement(null);
+      setSelected(new Set());
+      setSourceName(name);
+      setError(errorMessage(caught));
+    }
+  };
+
+  const parsePdf = async (file: PendingImport) => {
+    const uri = normalizeFileUri(file.uri);
+    const handle = new File(uri);
+    if (!handle.exists) throw new Error(`File tidak ditemukan di HP: ${uri}`);
+    if (handle.size === 0) throw new Error('File PDF kosong (0 byte).');
+
+    const pages = extractPdfText(await handle.bytes());
+    applyStatement(parsePdfStatement(pages), file.name);
+  };
+
+  const parseImage = async (file: PendingImport) => {
+    const text = await recognizeReceiptText(file.uri);
+    setOcrText(text);
+
+    const parsedReceipt = parseReceipt(text);
+    setReceiptParsed(parsedReceipt);
+    let many: BankStatement | null = null;
+    try {
+      many = parseTextStatement(text);
+    } catch {
+      many = null;
+    }
+    setTextStatement(many);
+
+    const single = receiptStatement(parsedReceipt);
+
+    if (many && many.rows.length > 1) {
+      setMode('statement');
+      applyStatement(many, file.name);
+      return;
+    }
+    if (single) {
+      setMode('receipt');
+      applyStatement(single, file.name);
+      return;
+    }
+    if (many && many.rows.length) {
+      setMode('statement');
+      applyStatement(many, file.name);
+      return;
+    }
+    setMode('receipt');
+    setError('Nominal resi belum terbaca. Coba mode Mutasi, atau catat manual.');
+  };
+
+  const parseTextFile = async (text: string, name: string) => {
+    const firstLine = text.split(/\r?\n/).find((line) => line.trim()) ?? '';
+    if (/[;,\t|]/.test(firstLine)) {
+      await parseCsvText(text, name);
+      return;
+    }
+    try {
+      applyStatement(parseTextStatement(text), name);
+    } catch (caught) {
+      if (/[\n\r].*[;,\t|]/.test(text)) {
+        await parseCsvText(text, name);
+        return;
+      }
+      throw caught;
+    }
+  };
+
+  const parsePending = async (file: PendingImport) => {
     setParsing(true);
     setError(null);
+    setStatement(null);
+    setSelected(new Set());
+    setTable(null);
+    setNeedsMapping(false);
+    setOcrText(null);
+    setReceiptParsed(null);
+    setTextStatement(null);
+    setMode('statement');
+    setSourceName(file.name);
+
+    try {
+      if (file.kind === 'pdf') {
+        await parsePdf(file);
+      } else if (file.kind === 'image') {
+        await parseImage(file);
+      } else {
+        await parseTextFile(await readTextFile(file), file.name);
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const parsePendingRef = useRef(parsePending);
+  const handledShare = useRef<string | null>(null);
+  useEffect(() => {
+    parsePendingRef.current = parsePending;
+  });
+
+  useEffect(() => {
+    if (!pending || pending.token !== shareToken) return;
+    if (handledShare.current === pending.token) return;
+    handledShare.current = pending.token;
+    usePendingImportStore.getState().clear();
+    void parsePendingRef.current(pending.file);
+  }, [pending, shareToken]);
+
+  const pickFile = async () => {
     try {
       const DocumentPicker = await import('expo-document-picker');
       const result = await DocumentPicker.getDocumentAsync({
-        type: 'application/pdf',
+        type: DOCUMENT_TYPES,
         copyToCacheDirectory: true,
         multiple: false,
       });
       if (result.canceled) return;
       const asset = result.assets[0];
-      if (!asset) throw new Error('File tidak bisa dibaca.');
-
-      const { File } = await import('expo-file-system');
-      const bytes = await new File(asset.uri).bytes();
-      const pages = extractPdfText(bytes);
-      if (!pages.length) {
-        throw new Error(
-          'Teks PDF tidak bisa dibaca. Pastikan PDF asli dari bank (bukan hasil scan/foto) dan tidak terkunci password.',
-        );
-      }
-      if (!isSeabankStatement(pages)) {
-        throw new Error('PDF ini belum didukung. Saat ini baru Rekening Koran SeaBank.');
-      }
-      const parsed = parseSeabankStatement(pages);
-      if (!parsed.rows.length) throw new Error('Tidak ada transaksi yang bisa diimpor di PDF ini.');
-
-      setStatement(parsed);
-      setSelected(new Set(parsed.rows.map((_row, index) => index)));
+      if (!asset) return;
+      const name = asset.name || 'impor';
+      await parsePending({
+        uri: asset.uri,
+        name,
+        mimeType: asset.mimeType ?? null,
+        kind: sourceKindFor(asset.mimeType, name),
+      });
     } catch (caught) {
-      setStatement(null);
-      setError(caught instanceof Error ? caught.message : 'Gagal membaca PDF.');
-    } finally {
-      setParsing(false);
+      setError(errorMessage(caught));
     }
+  };
+
+  const pickImage = async () => {
+    try {
+      const ImagePicker = await import('expo-image-picker');
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      const name = asset.fileName ?? 'resi.jpg';
+      await parsePending({
+        uri: asset.uri,
+        name,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+        kind: 'image',
+      });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+  };
+
+  const switchMode = (next: 'receipt' | 'statement') => {
+    setMode(next);
+    setError(null);
+    if (next === 'receipt') {
+      const single = receiptParsed ? receiptStatement(receiptParsed) : null;
+      if (single) {
+        applyStatement(single, sourceName);
+      } else {
+        setStatement(null);
+        setError('Nominal resi belum terbaca. Coba mode Mutasi, atau catat manual.');
+      }
+      return;
+    }
+    if (textStatement?.rows.length) {
+      applyStatement(textStatement, sourceName);
+    } else {
+      setStatement(null);
+      setError('Tidak ada daftar transaksi yang terbaca dari gambar ini.');
+    }
+  };
+
+  const applyMapping = async () => {
+    if (!table) return;
+    if (missingRoles(mapping).length) {
+      Alert.alert('Peta kolom belum lengkap', 'Pilih minimal tanggal, keterangan, dan nominal.');
+      return;
+    }
+    setApplying(true);
+    setError(null);
+    try {
+      const next = parseTable(table, mapping, 'CSV');
+      await setSetting(`${MAPPING_PREFIX}${table.fingerprint}`, JSON.stringify(mapping));
+      applyStatement(next, sourceName || 'CSV');
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const openManual = () => {
+    const parsed = receiptParsed;
+    router.push({
+      pathname: '/transaction/new',
+      params: {
+        receipt: '1',
+        ...(parsed?.type ? { type: parsed.type } : {}),
+        ...(parsed?.amount ? { amount: String(parsed.amount) } : {}),
+        ...(parsed?.date ? { date: parsed.date } : {}),
+        ...(parsed?.note ? { note: parsed.note } : {}),
+      },
+    });
   };
 
   const toggleRow = (index: number) => {
@@ -130,7 +430,7 @@ export default function ImportPdfScreen() {
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (caught) {
-      Alert.alert('Gagal impor', caught instanceof Error ? caught.message : 'Terjadi kesalahan.');
+      Alert.alert('Gagal impor', errorMessage(caught));
     } finally {
       setSaving(false);
     }
@@ -141,7 +441,7 @@ export default function ImportPdfScreen() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: 'Impor Mutasi PDF',
+          title: 'Impor',
           headerStyle: { backgroundColor: colors.surface },
           headerTintColor: colors.text,
           headerTitleStyle: { fontWeight: '700' },
@@ -150,65 +450,157 @@ export default function ImportPdfScreen() {
 
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Rekening Koran SeaBank</Text>
-          <Text style={styles.hint}>
-            Ekspor mutasi bulanan dari aplikasi SeaBank (PDF), lalu pilih filenya di sini. Semua
-            diproses offline di HP — tidak ada data yang diunggah.
-          </Text>
-          <Pressable
-            style={[styles.primaryButton, parsing && styles.buttonDisabled]}
-            onPress={() => void pickFile()}
-            disabled={parsing}
-          >
-            {parsing ? (
-              <ActivityIndicator color={colors.onPrimary} />
-            ) : (
-              <>
-                <Ionicons name="document-attach-outline" size={18} color={colors.onPrimary} />
-                <Text style={styles.primaryButtonText}>
-                  {statement ? 'Pilih PDF Lain' : 'Pilih File PDF'}
-                </Text>
-              </>
-            )}
-          </Pressable>
+          <View style={styles.heroRow}>
+            <View style={styles.heroIcon}>
+              <Ionicons name="cloud-offline-outline" size={22} color={colors.primaryDark} />
+            </View>
+            <View style={styles.heroText}>
+              <Text style={styles.cardTitle}>Impor mutasi & resi</Text>
+              <Text style={styles.hint}>
+                PDF mutasi, CSV/TSV, atau gambar resi. Semua diproses offline di HP — tidak ada
+                data yang diunggah.
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.actions}>
+            <Pressable
+              style={[styles.primaryButton, parsing && styles.disabled]}
+              onPress={() => void pickFile()}
+              disabled={parsing}
+            >
+              {parsing ? (
+                <ActivityIndicator color={colors.onPrimary} />
+              ) : (
+                <>
+                  <Ionicons name="document-attach-outline" size={18} color={colors.onPrimary} />
+                  <Text style={styles.primaryButtonText}>Pilih file</Text>
+                </>
+              )}
+            </Pressable>
+            <Pressable
+              style={[styles.secondaryButton, parsing && styles.disabled]}
+              onPress={() => void pickImage()}
+              disabled={parsing}
+            >
+              <Ionicons name="image-outline" size={18} color={colors.primaryDark} />
+              <Text style={styles.secondaryButtonText}>Gambar resi</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.formatRow}>
+            {['PDF', 'CSV / TSV', 'Gambar'].map((format) => (
+              <View key={format} style={styles.formatChip}>
+                <Text style={styles.formatText}>{format}</Text>
+              </View>
+            ))}
+            <Text style={styles.formatHint}>Maks. 1 file</Text>
+          </View>
         </View>
+
+        {parsing ? (
+          <View style={styles.processing}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.processingText}>Membaca file…</Text>
+          </View>
+        ) : null}
 
         {error ? (
           <View style={styles.errorCard}>
             <Ionicons name="alert-circle-outline" size={18} color={colors.expense} />
-            <Text style={styles.errorText}>{error}</Text>
+            <View style={styles.errorBody}>
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable onPress={openManual}>
+                <Text style={styles.link}>Catat manual</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {ocrText ? (
+          <View style={styles.segment}>
+            <Pressable
+              onPress={() => switchMode('receipt')}
+              style={[styles.segmentItem, mode === 'receipt' && styles.segmentActive]}
+            >
+              <Text
+                style={[styles.segmentText, mode === 'receipt' && styles.segmentTextActive]}
+              >
+                Resi · 1
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => switchMode('statement')}
+              style={[styles.segmentItem, mode === 'statement' && styles.segmentActive]}
+            >
+              <Text
+                style={[styles.segmentText, mode === 'statement' && styles.segmentTextActive]}
+              >
+                Mutasi{textStatement ? ` · ${textStatement.rows.length}` : ''}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {table && needsMapping ? (
+          <ColumnMappingCard
+            table={table}
+            mapping={mapping}
+            onChange={setMapping}
+            onApply={() => void applyMapping()}
+            applying={applying}
+          />
+        ) : null}
+
+        {ocrText && !statement ? (
+          <View style={styles.card}>
+            <View style={styles.ocrHeader}>
+              <Text style={styles.cardTitle}>Teks terbaca</Text>
+              <Pressable onPress={openManual}>
+                <Text style={styles.link}>Catat manual</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.ocrText} numberOfLines={10}>
+              {ocrText}
+            </Text>
+            <Text style={styles.hint}>
+              Teks di atas tidak cukup untuk mengisi nominal/tanggal otomatis. Kamu bisa
+              menyalinnya ke form manual.
+            </Text>
           </View>
         ) : null}
 
         {statement ? (
           <>
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>
-                {formatDateRange(statement.periodStart, statement.periodEnd)}
-              </Text>
-              <Text style={styles.hint}>
-                {statement.account ? `Rekening ${statement.account} · ` : ''}
-                {rows.length} transaksi ditemukan
-              </Text>
+              <View style={styles.statementHeader}>
+                <View style={styles.statementTitleWrap}>
+                  <Text style={styles.cardTitle}>{statement.bank}</Text>
+                  <Text style={styles.hint}>
+                    {statement.account ? `Rekening ${statement.account} · ` : ''}
+                    {formatDateRange(statement.periodStart, statement.periodEnd)} · {rows.length}{' '}
+                    transaksi
+                  </Text>
+                </View>
+                {sourceName ? (
+                  <View style={styles.sourceBadge}>
+                    <Text style={styles.sourceBadgeText} numberOfLines={1}>
+                      {sourceName}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <View style={styles.summaryRow}>
                 <View style={styles.summaryPill}>
                   <Text style={styles.summaryLabel}>Masuk</Text>
                   <Text style={[styles.summaryValue, { color: colors.primary }]}>
-                    {formatRupiah(
-                      rows
-                        .filter((row) => row.type === 'income')
-                        .reduce((total, row) => total + row.amount, 0),
-                    )}
+                    {formatRupiah(incomeTotal)}
                   </Text>
                 </View>
                 <View style={styles.summaryPill}>
                   <Text style={styles.summaryLabel}>Keluar</Text>
                   <Text style={[styles.summaryValue, { color: colors.expense }]}>
-                    {formatRupiah(
-                      rows
-                        .filter((row) => row.type === 'expense')
-                        .reduce((total, row) => total + row.amount, 0),
-                    )}
+                    {formatRupiah(expenseTotal)}
                   </Text>
                 </View>
               </View>
@@ -268,7 +660,7 @@ export default function ImportPdfScreen() {
             </View>
 
             <Pressable
-              style={[styles.primaryButton, (!chosenCount || saving) && styles.buttonDisabled]}
+              style={[styles.primaryButton, (!chosenCount || saving) && styles.disabled]}
               onPress={() => void save()}
               disabled={!chosenCount || saving}
             >
@@ -300,18 +692,64 @@ const createStyles = (colors: ThemeColors) =>
     },
     cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
     hint: { fontSize: 13, lineHeight: 19, color: colors.textMuted },
+    heroRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
+    heroIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.primaryLight,
+    },
+    heroText: { flex: 1, gap: 4 },
+    actions: { flexDirection: 'row', gap: spacing.sm },
     primaryButton: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: spacing.sm,
+      minHeight: 44,
       backgroundColor: colors.primary,
       borderRadius: radius.button,
       paddingVertical: spacing.md,
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.md,
     },
-    primaryButtonText: { fontSize: 15, fontWeight: '700', color: colors.onPrimary },
-    buttonDisabled: { opacity: 0.6 },
+    primaryButtonText: { fontSize: 14, fontWeight: '700', color: colors.onPrimary },
+    secondaryButton: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      minHeight: 44,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      borderRadius: radius.button,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.md,
+    },
+    secondaryButtonText: { fontSize: 14, fontWeight: '700', color: colors.primaryDark },
+    disabled: { opacity: 0.6 },
+    formatRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    formatChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primaryLight,
+    },
+    formatText: { fontSize: 10, fontWeight: '700', color: colors.primaryDark },
+    formatHint: { marginLeft: 'auto', fontSize: 10, color: colors.textMuted },
+    processing: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderRadius: radius.button,
+      backgroundColor: colors.primaryLight,
+    },
+    processingText: { fontSize: 13, fontWeight: '600', color: colors.primaryDark },
     errorCard: {
       flexDirection: 'row',
       alignItems: 'flex-start',
@@ -322,7 +760,42 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.dangerSoft,
       backgroundColor: colors.dangerSoft,
     },
-    errorText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.expense },
+    errorText: { fontSize: 13, lineHeight: 19, color: colors.expense },
+    errorBody: { flex: 1, gap: 4 },
+    segment: {
+      flexDirection: 'row',
+      padding: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primaryLight,
+    },
+    segmentItem: {
+      flex: 1,
+      minHeight: 36,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    segmentActive: { backgroundColor: colors.surface },
+    segmentText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    segmentTextActive: { color: colors.primaryDark, fontWeight: '700' },
+    ocrHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    ocrText: {
+      fontFamily: 'monospace',
+      fontSize: 11,
+      lineHeight: 17,
+      color: colors.textMuted,
+    },
+    link: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
+    statementHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+    statementTitleWrap: { flex: 1, gap: 4 },
+    sourceBadge: {
+      maxWidth: 104,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primaryLight,
+    },
+    sourceBadgeText: { fontSize: 10, fontWeight: '600', color: colors.primaryDark },
     summaryRow: { flexDirection: 'row', gap: spacing.sm },
     summaryPill: {
       flex: 1,

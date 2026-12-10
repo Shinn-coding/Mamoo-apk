@@ -3,20 +3,9 @@
  * Input: hasil extractPdfText(); output: baris transaksi siap impor.
  */
 import type { PdfPage, PdfTextItem } from '../../utils/pdf/extract';
+import type { BankStatement, BankTransaction } from './types';
 
-export type BankTransaction = {
-  date: string;
-  note: string;
-  amount: number;
-  type: 'income' | 'expense';
-};
-
-export type BankStatement = {
-  account: string | null;
-  periodStart: string;
-  periodEnd: string;
-  rows: BankTransaction[];
-};
+export type { BankStatement, BankTransaction } from './types';
 
 type PdfLine = { y: number; items: PdfTextItem[] };
 type Column = { keluar: number; masuk: number; transaksi: number };
@@ -183,29 +172,14 @@ export function parseSeabankStatement(pages: PdfPage[]): BankStatement {
   }
 
   rows.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1));
-  return { account, periodStart, periodEnd, rows };
+  return { bank: 'SeaBank', account, periodStart, periodEnd, rows };
 }
 
 /**
- * Kunci anti-duplikat: stabil untuk impor ulang, tapi tetap membedakan
- * transaksi sah yang kebetulan identik (lewat nomor urut kemunculan).
+ * Deteksi cepat Rekening Koran SeaBank dari teks halaman pertama.
  */
-export function buildSourceRefs(statement: BankStatement): string[] {
-  const occurrences = new Map<string, number>();
-  return statement.rows.map((row) => {
-    const slug = row.note
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 48);
-    const base = `seabank:${statement.account ?? 'tanpa-rekening'}:${row.date}:${row.type}:${row.amount}:${slug}`;
-    const count = (occurrences.get(base) ?? 0) + 1;
-    occurrences.set(base, count);
-    return `${base}:${count}`;
-  });
-}
-
-export function isSeabankStatement(pages: PdfPage[]): boolean {  const text = pages
+export function isSeabankStatement(pages: PdfPage[]): boolean {
+  const text = pages
     .slice(0, 1)
     .flatMap((page) => page.items.map((item) => item.text))
     .join(' ');
