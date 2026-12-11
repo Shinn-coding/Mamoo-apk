@@ -31,8 +31,10 @@ import {
   type PendingImport,
 } from '@/features/import';
 import { sourceKindFor, usePendingImportStore } from '@/features/import/pending';
+import { cleanupOcrCache } from '@/features/receipt/ocr-cache';
 import { normalizeFileUri, recognizeReceiptText } from '@/features/receipt/ocr';
 import { parseReceipt, type ParsedReceipt } from '@/features/receipt/parse-receipt';
+import { useAppStore } from '@/store/use-app-store';
 import { useDataStore } from '@/store/use-data-store';
 import { guessCategoryName, resolveCategoryId } from '@/utils/category-rules';
 import { formatDateRange, todayLocal } from '@/utils/date';
@@ -86,6 +88,7 @@ export default function ImportScreen() {
   const styles = useThemedStyles(createStyles);
   const { colors } = useTheme();
   const bump = useDataStore((state) => state.bump);
+  const profileName = useAppStore((state) => state.settings.profileName);
   const pending = usePendingImportStore((state) => state.pending);
   const params = useLocalSearchParams<{ share?: string | string[] }>();
   const shareToken = Array.isArray(params.share) ? params.share[0] : params.share;
@@ -191,7 +194,18 @@ export default function ImportScreen() {
     const text = await recognizeReceiptText(file.uri);
     setOcrText(text);
 
-    const parsedReceipt = parseReceipt(text);
+    let walletName: string | null = null;
+    try {
+      walletName = (await getDefaultWallet())?.name ?? null;
+    } catch {
+      // Petunjuk dompet hanya membantu deteksi arah; OCR tetap dilanjutkan.
+    }
+
+    const parsedReceipt = parseReceipt(text, {
+      profileName,
+      walletName,
+      fileName: file.name,
+    });
     setReceiptParsed(parsedReceipt);
     let many: BankStatement | null = null;
     try {
@@ -281,6 +295,14 @@ export default function ImportScreen() {
     void parsePendingRef.current(pending.file);
   }, [pending, shareToken]);
 
+  useEffect(
+    () => () => {
+      // Hapus sisa salinan OCR saat pengguna meninggalkan layar preview.
+      void cleanupOcrCache();
+    },
+    [],
+  );
+
   const pickFile = async () => {
     try {
       const DocumentPicker = await import('expo-document-picker');
@@ -345,6 +367,14 @@ export default function ImportScreen() {
       setStatement(null);
       setError('Tidak ada daftar transaksi yang terbaca dari gambar ini.');
     }
+  };
+
+  const changeReceiptType = (type: 'income' | 'expense') => {
+    if (!receiptParsed) return;
+    const next = { ...receiptParsed, type };
+    setReceiptParsed(next);
+    const single = receiptStatement(next);
+    if (single) applyStatement(single, sourceName);
   };
 
   const applyMapping = async () => {
@@ -604,6 +634,39 @@ export default function ImportScreen() {
                   </Text>
                 </View>
               </View>
+
+              {mode === 'receipt' && rows.length === 1 ? (
+                <View style={styles.typeRow}>
+                  <Text style={styles.typeLabel}>Jenis transaksi</Text>
+                  <View style={styles.typeSwitch}>
+                    {(['income', 'expense'] as const).map((type) => {
+                      const active = rows[0]?.type === type;
+                      const label = type === 'income' ? 'Masuk' : 'Keluar';
+                      return (
+                        <Pressable
+                          key={type}
+                          onPress={() => changeReceiptType(type)}
+                          style={[styles.typeItem, active && styles.typeItemActive]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                        >
+                          <Text
+                            style={[
+                              styles.typeItemText,
+                              active && styles.typeItemTextActive,
+                              active && {
+                                color: type === 'income' ? colors.primary : colors.expense,
+                              },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
             </View>
 
             <View style={styles.card}>
@@ -806,6 +869,30 @@ const createStyles = (colors: ThemeColors) =>
     },
     summaryLabel: { fontSize: 11, color: colors.textMuted },
     summaryValue: { fontSize: 15, fontWeight: '700', marginTop: 2 },
+    typeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    typeLabel: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    typeSwitch: {
+      flexDirection: 'row',
+      padding: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primaryLight,
+    },
+    typeItem: {
+      minHeight: 32,
+      minWidth: 64,
+      paddingHorizontal: 12,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    typeItemActive: { backgroundColor: colors.surface },
+    typeItemText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+    typeItemTextActive: { fontWeight: '700' },
     selectAllRow: {
       flexDirection: 'row',
       alignItems: 'center',

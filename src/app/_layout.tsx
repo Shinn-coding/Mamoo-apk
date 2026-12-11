@@ -13,6 +13,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppLock } from '@/components/ui/app-lock';
 import { BubbleSplash } from '@/components/ui/bubble-splash';
 import { DialogHost } from '@/components/ui/dialog';
+import { cleanupOcrCache } from '@/features/receipt/ocr-cache';
 import { ShareIntentLayer } from '@/features/receipt/share-intent-layer';
 import { useAppStore } from '@/store/use-app-store';
 import { ThemeProvider, useTheme, useThemedStyles } from '@/theme/theme-provider';
@@ -50,6 +51,12 @@ function RootContent() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Bersihkan sisa salinan OCR yang tertinggal jika aplikasi sempat ditutup
+  // paksa sebelum proses OCR selesai.
+  useEffect(() => {
+    void cleanupOcrCache();
+  }, []);
 
   useEffect(() => {
     if (ready || initError) {

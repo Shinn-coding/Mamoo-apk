@@ -1,6 +1,6 @@
 /**
  * Validasi parser teks OCR resi (tanpa device).
- * Jalankan: node scripts/check-receipt.mts
+ * Jalankan: npm run check:receipt
  */
 import assert from 'node:assert/strict';
 
@@ -49,6 +49,48 @@ assert.equal(bca.date, '2026-12-12', 'tanggal transfer masuk');
 assert.equal(bca.note, 'Nama Pengirim Contoh', 'pengirim');
 assert.equal(bca.type, 'income', 'tipe transfer masuk');
 assert.equal(bca.source, 'BCA', 'sumber BCA');
+
+const incomingSeabankText = `
+SeaBank
+Rincian Transaksi
+Rp 308.000
+Dari
+Sri Hariyah
+DANA: 6283854135063
+Ke
+Wan Muhammad Hafiz Abdillah
+SeaBank: 901668090091
+Jumlah Transfer
+Rp 308.000
+Waktu Transaksi
+10 Des 2026, 16:11
+`;
+
+const incomingSeabank = parseReceipt(incomingSeabankText, {
+  fileName: 'SeaBank_Receipt_10-12-2026.jpg',
+  profileName: 'Wan Muhammad Hafiz Abdillah',
+});
+
+assert.equal(incomingSeabank.amount, 308000, 'nominal resi masuk');
+assert.equal(incomingSeabank.date, '2026-12-10', 'tanggal resi masuk');
+assert.equal(incomingSeabank.note, 'Sri Hariyah', 'pengirim resi masuk');
+assert.equal(incomingSeabank.type, 'income', 'arah resi masuk');
+assert.equal(incomingSeabank.source, 'SeaBank', 'sumber resi masuk');
+
+const incomingWithoutProfile = parseReceipt(incomingSeabankText, {
+  fileName: 'SeaBank_Receipt_10-12-2026.jpg',
+});
+
+assert.equal(incomingWithoutProfile.type, 'income', 'arah resi masuk dari bank sisi penerima');
+
+const internationalAmount = parseReceipt(`
+Total
+Rp 1,500,000.00
+Tanggal
+01 Januari 2027
+`);
+
+assert.equal(internationalAmount.amount, 1500000, 'nominal format internasional');
 
 const gopay = parseReceipt(`
 GoPay

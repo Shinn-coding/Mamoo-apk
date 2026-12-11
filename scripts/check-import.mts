@@ -12,7 +12,7 @@ import {
   missingRoles,
   parseTable,
 } from '../src/features/import/csv.ts';
-import { buildSourceRefs } from '../src/features/import/util.ts';
+import { buildSourceRefs, parseAmount } from '../src/features/import/util.ts';
 import {
   csvText,
   genericPdfPages,
@@ -36,6 +36,24 @@ function test(name: string, run: () => void) {
 }
 
 const sum = (rows: { amount: number }[]) => rows.reduce((total, row) => total + row.amount, 0);
+
+test('parseAmount: format Indonesia & internasional', () => {
+  const cases: Array<[string, number]> = [
+    ['1.500.000,00', 1500000],
+    ['1,500,000.00', 1500000],
+    ['1.500.000', 1500000],
+    ['1,500,000', 1500000],
+    ['Rp 1.500.000,00', 1500000],
+    ['1.234.567,89', 1234568],
+    ['1,234,567.89', 1234568],
+    ['-1.500.000,00', 1500000],
+    ['(1.500.000,00)', 1500000],
+    ['1.500.000,0', 1500000],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(parseAmount(input), expected, input);
+  }
+});
 
 test('Jago: deteksi + nominal + tipe', () => {
   const statement = parsePdfStatement(jagoPages);
@@ -162,6 +180,22 @@ test('source_ref: unik dan stabil untuk baris kembar', () => {
   assert.notEqual(duplicate[0], duplicate[1]);
   assert.ok(duplicate[0].endsWith(':1'));
   assert.ok(duplicate[1].endsWith(':2'));
+
+  // Impor ulang statement yang sama harus menghasilkan kunci yang sama.
+  assert.deepEqual(buildSourceRefs(statement), refs);
+
+  // Urutan baris berubah tidak boleh mengubah himpunan kunci.
+  const reordered = buildSourceRefs({ ...statement, rows: [...statement.rows].reverse() });
+  assert.deepEqual(new Set(reordered), new Set(refs));
+
+  // Menambah satu baris kembar hanya membuat satu kunci baru.
+  const extra = buildSourceRefs({
+    ...statement,
+    rows: [...statement.rows, statement.rows[0]],
+  });
+  assert.equal(extra[0], refs[0]);
+  assert.equal(extra[1], refs[1]);
+  assert.notEqual(extra[2], refs[0]);
 });
 
 console.log(`\nOK check-import: ${passed} pengujian lulus.`);

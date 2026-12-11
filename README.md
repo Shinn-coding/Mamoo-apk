@@ -15,11 +15,12 @@ Mamoo adalah aplikasi pencatat keuangan pribadi yang menyimpan seluruh data **di
 ## Fitur
 
 - **Transaksi** — pemasukan / pengeluaran / saldo awal, edit, hapus, catatan, filter tipe & pencarian.
+- **Impor resi & mutasi** — bagikan gambar resi ke Mamoo atau pilih dari galeri. OCR ML Kit berjalan **on-device**, lalu nominal, tanggal, bank, dan arah transaksi diisi otomatis. Arah `Masuk/Keluar` bisa dikoreksi sebelum impor. Mendukung CSV/TSV, PDF mutasi, adapter SeaBank/Jago, dan proteksi duplikat `source_ref`. Cache gambar OCR dibersihkan otomatis.
 - **Anggaran** — batas belanja per kategori per siklus (tanggal mulai siklus bisa diatur 1–28) + jatah aman harian.
 - **Dompet** — Tunai / Bank / E-Wallet bawaan; tambah, arsip, saldo awal; saldo dihitung dari transaksi.
 - **Tabungan (target)** — setor/tarik dana yang mengunci sebagian saldo dompet, progress ring, tenggat & estimasi setoran bulanan.
 - **Laporan** — donut pengeluaran per kategori, bar pemasukan vs pengeluaran harian, ranking kategori terbesar.
-- **Backup & Ekspor** — backup semua data keuangan ke file JSON (bisa dipulihkan kapan saja), ekspor transaksi ke CSV untuk Excel/Google Sheets.
+- **Backup & Ekspor** — backup semua data keuangan ke file JSON yang **tidak terenkripsi** (bisa dipulihkan kapan saja) dengan peringatan sebelum dibagikan, ekspor transaksi ke CSV untuk Excel/Google Sheets.
 - **Profil lokal** — atur nama panggilan + foto sebagai penanda HP ini. Tanpa akun/login; foto maksimal 10 MB dan otomatis diperkecil jadi ±150 KB.
 - **Kunci aplikasi** — PIN 4–6 digit (hash disimpan aman di `expo-secure-store`, bukan database) + opsional biometrik. Jumlah titik PIN mengikuti panjang PIN, maksimal **5× PIN salah → jeda 30 detik**, maksimal **3× biometrik gagal → wajib PIN**, dan aplikasi mengunci lagi otomatis **30 detik** setelah ditinggal ke background. Lupa PIN → reset dengan konfirmasi dua langkah.
 - **Tema Terang / Gelap / Sistem** — pilihan tema tersimpan di SQLite. Tidak ikut file backup JSON, tidak berubah saat restore, dan kembali ke "Sistem" saat reset data.
@@ -36,9 +37,10 @@ Mamoo adalah aplikasi pencatat keuangan pribadi yang menyimpan seluruh data **di
 6. **Tabungan** — buat target (nama, ikon, nominal, tenggat opsional) → setor dana (mengunci saldo dompet) → tarik dana bila perlu; target selesai/batal otomatis melepas dananya.
 7. **Laporan** — pilih periode/siklus untuk melihat donut kategori, bar harian, dan ranking pengeluaran.
 8. **Profil** — buka kartu profil di Pengaturan (atau sapaan di Beranda) → pilih foto dari galeri/kamera → isi nama → Simpan. Foto otomatis dipotong persegi dan diperkecil; foto lama dihapus agar tidak menumpuk.
-9. **Pengaturan** — atur tanggal mulai siklus, **pilih tema (Sistem / Terang / Gelap)**, backup/restore JSON, ekspor CSV, kunci aplikasi & biometrik, dan reset data.
+9. **Impor** — buka menu Impor, pilih file CSV/TSV/PDF atau bagikan gambar resi ke Mamoo. Tunggu OCR selesai, periksa nominal/tanggal/keterangan, lalu koreksi `Masuk/Keluar` bila arahnya terbalik. Pilih transaksi dan impor.
+10. **Pengaturan** — atur tanggal mulai siklus, **pilih tema (Sistem / Terang / Gelap)**, backup/restore JSON, ekspor CSV, kunci aplikasi & biometrik, dan reset data.
 
-**Backup rutin:** Pengaturan → Backup & Ekspor → Backup Data (JSON) → simpan filenya (WhatsApp/Drive/Files). Data hanya ada di HP, jadi backup adalah satu-satunya cara pindah HP.
+**Backup rutin:** Pengaturan → Backup & Ekspor → Backup Data (JSON) → simpan filenya di penyimpanan pribadi. File JSON **tidak terenkripsi**, jadi jangan kirim lewat chat/email yang tidak aman. Data hanya ada di HP, jadi backup adalah satu-satunya cara pindah HP.
 
 **Pulihkan:** Pengaturan → Pulihkan dari Backup → pilih file `.json` → konfirmasi. Restore berjalan dalam satu transaksi SQL (aman dari data setengah jadi).
 
@@ -49,11 +51,20 @@ Mamoo adalah aplikasi pencatat keuangan pribadi yang menyimpan seluruh data **di
 **Apakah Mamoo butuh internet?**
 Tidak. Aplikasi berjalan penuh offline setelah terpasang.
 
+**Apakah gambar resi dikirim ke internet?**
+Tidak. OCR memakai ML Kit di HP, tanpa upload dan tanpa permission `INTERNET`.
+
+**Apakah backup JSON terenkripsi?**
+Tidak. Database utama dilindungi SQLCipher, tetapi file backup JSON tetap plaintext. Mamoo menampilkan peringatan sebelum file dibagikan; simpan di tempat pribadi.
+
+**Apakah cache gambar resi disimpan?**
+Tidak. Salinan gambar untuk OCR dihapus otomatis setelah OCR selesai, saat layar ditutup, atau saat aplikasi dibuka lagi. Gambar asli di galeri tidak disentuh.
+
 **Datanya disimpan di mana?**
 Di database SQLite lokal di HP-mu. Tidak ada server maupun akun.
 
 **Ganti HP, data hilang?**
-Data tidak pindah otomatis. Lakukan **Backup JSON** di HP lama, lalu **Pulihkan** di HP baru. Nama/foto profil tidak ikut backup — atur ulang di HP baru.
+Data tidak pindah otomatis. Lakukan **Backup JSON** di HP lama, lalu **Pulihkan** di HP baru. File backup tidak terenkripsi, jadi simpan di tempat aman. Nama/foto profil tidak ikut backup — atur ulang di HP baru.
 
 **Apakah profil butuh akun atau login?**
 Tidak. Profil hanya nama + foto yang disimpan lokal sebagai penanda HP. Tidak ada akun, upload, atau koneksi internet.
@@ -92,11 +103,14 @@ APK rilis sekitar **±109 MB** karena berisi empat arsitektur CPU sekaligus (uni
 - `react-native-reanimated` 4 + `react-native-gesture-handler` + `react-native-worklets` — animasi & drag tab bar di UI thread
 - `expo-glass-effect` — panel liquid glass (iOS)
 - `expo-system-ui` — menyelaraskan warna root window dengan tema aktif
-- `expo-file-system`, `expo-sharing`, `expo-document-picker` — backup/ekspor
+- `expo-file-system`, `expo-sharing`, `expo-document-picker` — backup/ekspor & cache
 - `expo-secure-store`, `expo-crypto`, `expo-local-authentication` — PIN/biometrik
 - `react-native-quick-crypto` — PBKDF2-HMAC-SHA256 untuk hash PIN (salt acak per PIN)
 - `expo-splash-screen` — splash & intro
-- `expo-image-picker`, `expo-image-manipulator`, `expo-image` — foto profil lokal (kompres + cache)
+- `@infinitered/react-native-mlkit-text-recognition` — OCR teks Latin on-device
+- `expo-share-intent` — menerima gambar/PDF/CSV dari aplikasi lain
+- `pako` — ekstraksi teks PDF lokal (tanpa server)
+- `expo-image-picker`, `expo-image-manipulator`, `expo-image` — foto profil dan normalisasi gambar OCR
 
 
 ## Struktur Project
@@ -107,13 +121,15 @@ src/
   components/ui/   # komponen reusable (tab bar glass, kartu, FAB, kunci PIN, splash)
   db/              # koneksi, migrasi, seed, types
   db/repositories/ # SEMUA query SQL di sini — UI tidak menyentuh SQL
+  features/        # impor CSV/PDF, adapter bank, OCR & parser resi
   store/           # Zustand (settings, versi data)
   theme/           # design token + ThemeProvider (Sistem / Terang / Gelap)
   utils/           # tanggal lokal, rupiah, siklus, CSV, backup, PIN, biometrik
+  utils/pdf/       # ekstraksi teks PDF lokal
 assets/
   brand/           # sumber resmi logo (brand sheet)
   images/          # ikon APK, wordmark, aset gambar
-scripts/           # generator ikon APK (make-logo.mjs)
+scripts/           # test parser & generator ikon APK
 ```
 
 ## Catatan Data
@@ -127,6 +143,20 @@ scripts/           # generator ikon APK (make-logo.mjs)
 - Profil (nama + foto) juga diperlakukan sebagai identitas perangkat: tidak ikut backup, tetapi tetap ada saat restore di HP yang sama.
 - Pilihan tema disimpan di tabel `settings`: tidak ikut file backup, tidak berubah saat restore, dan kembali ke `system` saat reset data.
 - Restore berjalan dalam satu transaksi SQL: gagal di tengah jalan = tidak ada data tertulis setengah.
+- Impor massal memakai `source_ref` untuk mencegah duplikat. Baris dengan tanggal/nominal/keterangan sama tetap mendapat urutan berbeda (`:1`, `:2`) sehingga bukan duplikat palsu.
+- Nominal impor dinormalisasi dari format Indonesia maupun internasional, misalnya `1.500.000,00` dan `1,500,000.00`.
+- Salinan gambar untuk OCR hanya disimpan sementara di cache, lalu dihapus otomatis. Gambar asli di galeri/share tidak dihapus.
+- Backup JSON adalah **plaintext**. SQLCipher melindungi database aktif, bukan file backup yang diekspor. Mamoo menampilkan peringatan sebelum file dibagikan.
+
+## Pembaruan v1.3.5
+
+- Memperbaiki arah transaksi resi: penerima/pengirim dideteksi dari blok `Dari`/`Ke`, profil, bank sumber, dan dompet default.
+- Menambahkan pilihan `Masuk/Keluar` di preview resi untuk koreksi manual.
+- Membersihkan cache gambar OCR secara otomatis setelah OCR/timeout, saat layar ditutup, dan saat aplikasi dibuka lagi.
+- Menyatukan normalisasi nominal Indonesia/internasional untuk resi, CSV, dan PDF.
+- Memperkuat `source_ref` untuk baris kembar tanpa mengubah format impor lama.
+- Menambahkan dialog peringatan sebelum membagikan backup JSON.
+- Memperbarui README sesuai fitur impor dan batasan backup.
 
 ## Lisensi
 

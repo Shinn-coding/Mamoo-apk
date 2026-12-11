@@ -123,12 +123,29 @@ export default function SettingsScreen() {
     })();
   };
 
-  const backupJson = () =>
-    run('backup', async () => {
-      const payload = await exportBackup();
-      const stamp = payload.exported_at.slice(0, 10);
-      await shareTextFile(`${BACKUP_FILE_PREFIX}-${stamp}.json`, JSON.stringify(payload, null, 2), 'json');
-    });
+  const backupJson = () => {
+    if (busy) return;
+    showAlert(
+      'Backup JSON tidak terenkripsi',
+      'File ini berisi seluruh riwayat keuangan, dompet, anggaran, dan tabungan. Siapa pun yang membukanya bisa membaca data tersebut. Jangan kirim lewat chat atau email yang tidak aman; simpan di tempat pribadi.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Lanjutkan',
+          onPress: () =>
+            run('backup', async () => {
+              const payload = await exportBackup();
+              const stamp = payload.exported_at.slice(0, 10);
+              await shareTextFile(
+                `${BACKUP_FILE_PREFIX}-${stamp}.json`,
+                JSON.stringify(payload, null, 2),
+                'json',
+              );
+            }),
+        },
+      ],
+    );
+  };
 
   const restoreJson = () =>
     run('restore', async () => {
@@ -239,7 +256,7 @@ export default function SettingsScreen() {
   };
 
   const BACKUP_ROWS: ActionRow[] = [
-    { icon: 'cloud-download-outline', label: 'Backup Data (JSON)', hint: 'Semua data dibagikan sebagai file .json', onPress: backupJson },
+    { icon: 'cloud-download-outline', label: 'Backup Data (JSON)', hint: 'File .json tidak terenkripsi — simpan di tempat pribadi', onPress: backupJson },
     { icon: 'document-text-outline', label: 'Pulihkan dari Backup', hint: 'Pilih file .json hasil backup', onPress: restoreJson },
     { icon: 'grid-outline', label: 'Ekspor Transaksi (CSV)', hint: 'Buka di Excel / Google Sheets', onPress: exportCsv },
   ];
@@ -437,11 +454,12 @@ export default function SettingsScreen() {
           </View>
           <Text style={styles.hint}>
             Mamoo menyimpan semua data di HP ini (SQLite lokal) — tanpa server, tanpa akun, tanpa
-            internet. Backup file JSON secara rutin supaya data aman kalau ganti HP.
+            internet. Backup file JSON secara rutin supaya data aman kalau ganti HP. File backup
+            tidak terenkripsi, jadi simpan di tempat pribadi.
           </Text>
           <View style={styles.aboutRow}>
             <Text style={styles.aboutLabel}>Versi aplikasi</Text>
-            <Text style={styles.aboutValue}>{Constants.expoConfig?.version ?? '1.3.0'}</Text>
+            <Text style={styles.aboutValue}>{Constants.expoConfig?.version ?? '1.3.5'}</Text>
           </View>
           <Text style={styles.copyright}>© 2026 @Shinn-dev</Text>
         </View>

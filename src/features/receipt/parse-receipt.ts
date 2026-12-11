@@ -3,6 +3,8 @@
  * Heuristik longgar supaya tetap berguna untuk berbagai aplikasi bank/e-wallet;
  * pengguna tetap memeriksa dan bisa mengubah semua isian sebelum menyimpan.
  */
+import { parseAmount as parseCurrency } from '../import/util';
+
 export type ParsedReceipt = {
   amount: number | null;
   /** "YYYY-MM-DD" */
@@ -10,6 +12,15 @@ export type ParsedReceipt = {
   note: string | null;
   type: 'expense' | 'income';
   source: string | null;
+};
+
+export type ReceiptContext = {
+  /** Nama pemilik HP, dipakai untuk mengenali sisi penerima/pengirim. */
+  profileName?: string | null;
+  /** Nama dompet default, dipakai sebagai petunjuk bank milik pengguna. */
+  walletName?: string | null;
+  /** Nama file share, misalnya "SeaBank_Receipt..." — petunjuk bank penerbit. */
+  fileName?: string | null;
 };
 
 const MONTHS: Record<string, number> = {
@@ -31,7 +42,7 @@ const MONTHS: Record<string, number> = {
 const MONTH_PATTERN =
   '(jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|ags|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)';
 
-const SOURCES: Array<[RegExp, string]> = [
+const SOURCES: [RegExp, string][] = [
   [/seabank/i, 'SeaBank'],
   [/gopay|gojek/i, 'GoPay'],
   [/\bdana\b/i, 'DANA'],
@@ -48,6 +59,11 @@ const SOURCES: Array<[RegExp, string]> = [
   [/\bjago\b/i, 'Jago'],
 ];
 
+const PAYEE_PATTERN =
+  /^(ke|kepada|penerima|nama penerima|tujuan|merchant|nama merchant|dibayarkan ke)\b\s*[:.\-]?\s*(.*)$/i;
+const PAYER_PATTERN =
+  /^(dari|pengirim|nama pengirim|sumber|dari rekening)\b\s*[:.\-]?\s*(.*)$/i;
+
 function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -61,13 +77,27 @@ function toIso(year: number, month: number, day: number): string | null {
   return `${year}-${pad(month)}-${pad(day)}`;
 }
 
+/** Cari bank pertama yang muncul, bukan urutan daftar SOURCES. */
+function findSource(value: string): string | null {
+  let best: { index: number; name: string } | null = null;
+  for (const [pattern, name] of SOURCES) {
+    const match = pattern.exec(value);
+    if (match && (!best || match.index < best.index)) {
+      best = { index: match.index, name };
+    }
+  }
+  return best?.name ?? null;
+}
+
+function detectSource(value: string | null | undefined): string | null {
+  return value ? findSource(value) : null;
+}
+
 function parseAmount(line: string): number | null {
   const match = /(\d[\d.,]*)/.exec(line);
   if (!match) return null;
-  let raw = match[1].replace(/\./g, '');
-  raw = raw.replace(/,(\d{1,2})$/, '.$1');
-  const value = Math.round(Number(raw));
-  return Number.isFinite(value) && value > 0 ? value : null;
+  const value = parseCurrency(match[1]);
+  return value > 0 ? value : null;
 }
 
 function findAmount(lines: string[]): number | null {
@@ -126,38 +156,106 @@ function cleanMerchant(value: string): string | null {
   return text.slice(0, 80);
 }
 
-function findMerchant(lines: string[]): string | null {
-  const payee = /^(ke|kepada|penerima|nama penerima|tujuan|merchant|nama merchant|toko|penjual|dibayarkan ke)\b\s*[:.\-]?\s*(.*)$/i;
-  const payer = /^(dari|pengirim|nama pengirim|sumber|dari rekening)\b\s*[:.\-]?\s*(.*)$/i;
+type Party = { name: string | null; bank: string | null };
 
-  for (const pattern of [payee, payer]) {
-    for (let index = 0; index < lines.length; index += 1) {
-      const match = pattern.exec(lines[index]);
-      if (!match) continue;
-      let value = match[2].trim();
-      if (value.length < 3) value = (lines[index + 1] ?? '').trim();
-      const clean = cleanMerchant(value);
-      if (clean) return clean;
+function isBarePartyLabel(line: string): boolean {
+  return [PAYER_PATTERN, PAYEE_PATTERN].some((pattern) => {
+    const match = pattern.exec(line);
+    return Boolean(match && !match[2]?.trim());
+  });
+}
+
+/** Ambil nama + bank dari blok label `Dari`/`Ke` beserta 3 baris setelahnya. */
+function findParty(lines: string[], pattern: RegExp): Party | null {
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = pattern.exec(lines[index]);
+    if (!match) continue;
+
+    const block: string[] = [];
+    for (let offset = 0; offset < 4 && index + offset < lines.length; offset += 1) {
+      const line = lines[index + offset];
+      if (offset > 0 && isBarePartyLabel(line)) break;
+      block.push(line);
     }
+
+    let value = match[2]?.trim() ?? '';
+    if (value.length < 3) {
+      const next = lines[index + 1] ?? '';
+      if (!isBarePartyLabel(next)) value = next;
+    }
+
+    const name = cleanMerchant(value);
+    const bank = findSource(block.join(' '));
+    if (name || bank) return { name, bank };
   }
   return null;
 }
 
-function detectType(text: string): 'expense' | 'income' {
+function findMerchant(lines: string[], type: 'expense' | 'income'): string | null {
+  const patterns = type === 'income' ? [PAYER_PATTERN, PAYEE_PATTERN] : [PAYEE_PATTERN, PAYER_PATTERN];
+  for (const pattern of patterns) {
+    const party = findParty(lines, pattern);
+    if (party?.name) return party.name;
+  }
+  return null;
+}
+
+function normalizeName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function namesMatch(left: string, right: string): boolean {
+  const a = normalizeName(left);
+  const b = normalizeName(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+
+  const aTokens = a.split(' ').filter((token) => token.length > 1);
+  const bTokens = b.split(' ').filter((token) => token.length > 1);
+  if (aTokens.length < 2 || bTokens.length < 2) return false;
+
+  const [shorter, longer] = aTokens.length <= bTokens.length ? [aTokens, bTokens] : [bTokens, aTokens];
+  return shorter.every((token) => longer.includes(token));
+}
+
+function detectType(
+  text: string,
+  sender: Party | null,
+  recipient: Party | null,
+  source: string | null,
+  context: ReceiptContext,
+): 'expense' | 'income' {
   if (/transfer masuk|dana masuk|uang masuk|penerimaan|pengembalian dana|refund|cashback/i.test(text)) {
     return 'income';
   }
+
+  const profile = context.profileName?.trim() ?? '';
+  if (profile) {
+    const senderIsProfile = sender?.name ? namesMatch(sender.name, profile) : false;
+    const recipientIsProfile = recipient?.name ? namesMatch(recipient.name, profile) : false;
+    if (recipientIsProfile && !senderIsProfile) return 'income';
+    if (senderIsProfile && !recipientIsProfile) return 'expense';
+  }
+
+  // Penerbit resi biasanya adalah bank milik pengguna. Kalau sisi penerima
+  // memakai bank yang sama, ini uang masuk; kalau sisi pengirim, uang keluar.
+  const walletBank = detectSource(context.walletName);
+  for (const bank of [source, walletBank]) {
+    if (!bank) continue;
+    const senderMatches = sender?.bank === bank;
+    const recipientMatches = recipient?.bank === bank;
+    if (recipientMatches && !senderMatches) return 'income';
+    if (senderMatches && !recipientMatches) return 'expense';
+  }
+
   return 'expense';
 }
 
-function detectSource(text: string): string | null {
-  for (const [pattern, name] of SOURCES) {
-    if (pattern.test(text)) return name;
-  }
-  return null;
-}
-
-export function parseReceipt(rawText: string): ParsedReceipt {
+export function parseReceipt(rawText: string, context: ReceiptContext = {}): ParsedReceipt {
   const lines = rawText
     .replace(/\u00a0/g, ' ')
     .split(/\r?\n/)
@@ -165,14 +263,17 @@ export function parseReceipt(rawText: string): ParsedReceipt {
     .filter(Boolean);
 
   const text = lines.join('\n');
-  const source = detectSource(text);
+  const source = detectSource(context.fileName) ?? detectSource(text);
+  const sender = findParty(lines, PAYER_PATTERN);
+  const recipient = findParty(lines, PAYEE_PATTERN);
+  const type = detectType(text, sender, recipient, source, context);
   const dateLine = lines.find((line) => /waktu|tanggal|date|jam transaksi/i.test(line));
 
   return {
     amount: findAmount(lines),
     date: (dateLine ? parseDate(dateLine) : null) ?? parseDate(text),
-    note: findMerchant(lines) ?? (source ? `Resi ${source}` : 'Transaksi dari resi'),
-    type: detectType(text),
+    note: findMerchant(lines, type) ?? (source ? `Resi ${source}` : 'Transaksi dari resi'),
+    type,
     source,
   };
 }

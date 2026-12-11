@@ -4,6 +4,7 @@
  */
 import type { PdfPage, PdfTextItem } from '../../utils/pdf/extract';
 import type { BankStatement, BankTransaction } from './types';
+import { parseAmount } from './util';
 
 export type { BankStatement, BankTransaction } from './types';
 
@@ -30,11 +31,6 @@ const CHAR_WIDTH = 6;
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
-}
-
-function parseAmount(text: string): number {
-  const digits = text.replace(/[^\d]/g, '');
-  return digits ? Number(digits) : 0;
 }
 
 function resolveDate(day: string, monthName: string, start: string, end: string): string {
