@@ -91,7 +91,7 @@ APK untuk Android. iOS butuh build terpisah (mis. via EAS + TestFlight).
 Android 7.0 (Nougat) ke atas — hampir semua HP umum.
 
 **Berapa ukuran APK-nya?**
-APK rilis sekitar **±109 MB** karena berisi empat arsitektur CPU sekaligus (universal APK). Untuk Play Store, build `aab` hanya mengirim bagian yang cocok sehingga unduhannya jauh lebih kecil.
+APK preview (arm64-v8a) sekitar **64,76 MB**. Build production memakai AAB multi-ABI; ukuran unduhan dari Play Store menyesuaikan perangkat.
 
 ## Teknologi
 
